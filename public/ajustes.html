@@ -67,7 +67,13 @@
       <h2>🎉 La fiesta</h2>
       <label for="host">Anfitrión</label>
       <input type="text" id="host" maxlength="40" placeholder="el Crack">
-      <div class="hint">El título será «<span id="titlePreview">La fiesta del Crack</span>». Escribe «el …» para que diga «del …».</div>
+      <div class="hint">El cumpleañero. Escribe «el …» para que el portero diga «del …».</div>
+      <label for="partyName">Nombre de la fiesta</label>
+      <input type="text" id="partyName" maxlength="50" placeholder="La fiesta del Crack">
+      <div class="hint">El título de la pantalla. Déjalo vacío para usar «<span id="titlePreview">La fiesta del Crack</span>».</div>
+      <label for="clubName">Nombre del club</label>
+      <input type="text" id="clubName" maxlength="22" placeholder="Crack Club">
+      <div class="hint">El cartel de neón de la entrada. Déjalo vacío para usar «<span id="clubPreview">CRACK CLUB</span>».</div>
       <div class="row">
         <div class="grow">
           <label for="capacity">Aforo (invitados por noche)</label>
@@ -214,6 +220,11 @@ function partyTitle(host) {
   return /^el\s+/i.test(h) ? `La fiesta del ${h.replace(/^el\s+/i, '')}` : `La fiesta de ${h}`;
 }
 
+function autoClub(host) {
+  const name = (host || '').trim().replace(/^(el|la|los|las)\s+/i, '');
+  return `${Array.from(name).slice(0, 12).join('').trim()} Club`;
+}
+
 const STATE_CLASS = { lista: 'ok', conectado: 'ok', cargando: 'warn', conectando: 'warn', reintentando: 'warn', 'sin directo': 'warn', 'sin modelo': 'bad', error: 'bad', limite: 'bad', apagado: '', apagada: '' };
 function pill(el, state, text) {
   el.textContent = text || state || '—';
@@ -328,7 +339,11 @@ function toggles() {
   $('voiceIntegrated').classList.toggle('hidden', ve !== 'integrada');
   $('voiceBrowser').classList.toggle('hidden', ve !== 'navegador');
   $('voiceExternal').classList.toggle('hidden', ve !== 'piper' && ve !== 'openai');
-  $('titlePreview').textContent = partyTitle($('host').value || 'el Crack');
+  const host = $('host').value || 'el Crack';
+  $('titlePreview').textContent = partyTitle(host);
+  $('clubPreview').textContent = autoClub(host).toUpperCase();
+  $('partyName').placeholder = partyTitle(host);
+  $('clubName').placeholder = autoClub(host);
   $('acceptRateV').textContent = $('acceptRate').value;
   $('botsRateV').textContent = $('botsRate').value;
   $('botsAcceptV').textContent = $('botsAccept').value;
@@ -340,6 +355,8 @@ function fill() {
   $('title').textContent = `Ajustes · ${data.party.title}`;
   document.title = `Ajustes · ${data.party.title}`;
   $('host').value = c.host;
+  $('partyName').value = c.partyName || '';
+  $('clubName').value = c.clubName || '';
   $('capacity').value = c.capacity;
   $('filter').value = c.filter;
   $('launchOnLimit').checked = c.launchOnLimit;
@@ -379,6 +396,8 @@ function fill() {
 function collect() {
   return {
     host: $('host').value,
+    partyName: $('partyName').value,
+    clubName: $('clubName').value,
     capacity: Number($('capacity').value),
     filter: $('filter').value,
     launchOnLimit: $('launchOnLimit').checked,

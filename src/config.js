@@ -4,7 +4,9 @@ import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
 import path from 'node:path';
 
 export const DEFAULTS = {
-  host: 'el Crack',          // anfitrión: "La fiesta del Crack" / "La fiesta de Marta"
+  host: 'el Crack',          // anfitrión: el cumpleañero ("el Crack", "Marta")
+  partyName: '',             // título de la fiesta; vacío = automático ("La fiesta del Crack")
+  clubName: '',              // cartel de neón del club; vacío = automático ("CRACK CLUB")
   capacity: 100,
   filter: 'todo',            // todo | frases
   allowRepeat: false,        // true: cada persona puede volver a la cola cuando termine su turno
@@ -55,6 +57,8 @@ export function sanitize(c) {
   const d = DEFAULTS;
   return {
     host: str(c.host, 40) || d.host,
+    partyName: str(c.partyName, 50),
+    clubName: str(c.clubName, 22),
     capacity: Math.round(num(c.capacity, 1, 1000, d.capacity)),
     filter: c.filter === 'frases' ? 'frases' : 'todo',
     allowRepeat: c.allowRepeat === true,
@@ -100,7 +104,20 @@ export function partyTitle(host) {
   return `La fiesta de ${h}`;
 }
 
-// Texto del cartel de neón: "CRACK CLUB"
+// Nombres que se usan en pantalla y en el portero: los escritos en Ajustes o, si están vacíos, los automáticos
+export function partyNames(c) {
+  const title = String(c?.partyName || '').trim() || partyTitle(c?.host);
+  const club = String(c?.clubName || '').trim() || autoClub(c?.host);
+  return { title, club, sign: club.toUpperCase() };
+}
+
+// "el Crack" -> "Crack Club"
+function autoClub(host) {
+  const name = String(host || '').trim().replace(/^(el|la|los|las)\s+/i, '');
+  return `${Array.from(name).slice(0, 12).join('').trim()} Club`;
+}
+
+// Texto automático del cartel de neón: "CRACK CLUB"
 export function signText(host) {
   const name = String(host || '').trim().replace(/^(el|la|los|las)\s+/i, '').toUpperCase();
   return `${Array.from(name).slice(0, 12).join('')} CLUB`;

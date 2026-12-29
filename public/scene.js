@@ -17,7 +17,26 @@ export const QUEUE_SPOTS = [
 export const ACCEPT_PATH = [[-1.2, 0, 0.3], [-1.4, 0, -2], [-0.5, 0, -6], [4.2, 0, -9], [4.2, 0, -19], [1, 0, -21]];
 export const REJECT_PATH = [[1.8, 0, 1.9], [3.4, 0, 2.4], [5.6, 0, 2.7], [8.3, 0, 3.1]];
 export const DUMPSTER = [9.3, 0, 3.4];
-export const DANCE_AREA = { x: [-4.5, 4.5], z: [-24, -20.5] };
+export const DANCE_AREA = { x: [-9.4, 9.4], z: [-25.4, -19.6] };
+
+// Puestos de la pista de baile: cada invitado aceptado ocupa uno hasta que acaba la noche.
+// Se rellenan desde delante y el centro hacia atrás y los lados (con un poco de azar fijo).
+export const FLOOR_SLOTS = (() => {
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const blocked = [[-7.5, -25.5], [7.5, -25.5], [-4.2, -26.3]]; // palmeras y hinchable del fondo
+  const slots = [];
+  for (let row = 0; row < 6; row++) {
+    const z = -20.1 - row * 0.97;
+    for (let x = -8.95 + (row % 2) * 0.52; x <= 8.96; x += 1.04) {
+      if (blocked.some(([bx, bz]) => Math.hypot(x - bx, z - bz) < 1.05)) continue;
+      const pos = [x + (rnd() - 0.5) * 0.25, 0, z + (rnd() - 0.5) * 0.2];
+      slots.push({ pos, row, order: Math.abs(x) * 0.55 + row * 1.15 + rnd() * 2.2 });
+    }
+  }
+  return slots.sort((a, b) => a.order - b.order).slice(0, 100).map((sl, i) => ({ index: i, pos: sl.pos, row: sl.row }));
+})();
+export const FLOOR_ENTRY_Z = -19.2; // los invitados llegan a la pista por delante
 export const SIGN_POS = [-1.4, 4.3, -1.5];
 
 const NEON = [0xff2bd6, 0x22e5ff, 0xffe14d, 0x7dff6b, 0xff7a2b];
@@ -76,8 +95,8 @@ scene.add(house);
 
 // pista de baile con baldosas que cambian de color
 const tiles = [];
-for (let x = -4; x <= 4; x += 1) {
-  for (let z = -23.5; z <= -20.5; z += 1) {
+for (let x = -9; x <= 9; x += 1) {
+  for (let z = -25; z <= -20; z += 1) {
     const tile = N('box', pick(NEON), x, 0.02, z, 0.95, 0.04, 0.95, { glow: 0.85 });
     tile.phase = Math.random() * 10;
     tiles.push(tile);
@@ -250,18 +269,70 @@ export function makePerson(seed, { shirt, pants = 0x22202e } = {}) {
   return { root, body, head, hair, skin, arms, legs, phase: seed, walking: false, sad: false, happy: false };
 }
 
+// Cuatro bailes: cada invitado tiene uno (p.dance) y su propio ritmo (p.phase, p.tempo)
+export const DANCES = 4;
+function dance(p, t) {
+  const k = t * (p.tempo ?? 7) + p.phase;
+  const b = Math.sin(k);
+  const face = p.facing ?? 0;
+  p.legs[0].rot = [0, 0, 0];
+  p.legs[1].rot = [0, 0, 0];
+  p.body.rot = [0, 0, 0];
+  switch (p.dance ?? 0) {
+    case 1: { // disco: brazo arriba en diagonal, alternando, con cadera
+      const up = Math.sin(k * 0.5) > 0;
+      p.body.pos[1] = Math.abs(b) * 0.1;
+      p.arms[0].rot = up ? [0, 0, -2.6] : [0, 0, -0.5 - b * 0.2];
+      p.arms[1].rot = up ? [0, 0, 0.5 + b * 0.2] : [0, 0, 2.6];
+      p.body.rot = [0, 0, b * 0.12];
+      p.legs[0].rot[2] = b * 0.12;
+      p.legs[1].rot[2] = b * 0.12;
+      p.head.rot = [0, b * 0.3, 0];
+      p.root.rot[1] = face + Math.sin(k * 0.25) * 0.5;
+      break;
+    }
+    case 2: { // palmas y paso lateral
+      const clap = Math.abs(Math.sin(k));
+      p.body.pos[1] = clap * 0.08;
+      p.arms[0].rot = [-1.35, 0, -0.55 + clap * 0.5];
+      p.arms[1].rot = [-1.35, 0, 0.55 - clap * 0.5];
+      p.legs[0].rot[2] = Math.max(0, b) * 0.35;
+      p.legs[1].rot[2] = Math.min(0, b) * 0.35;
+      p.head.rot = [clap * 0.15, 0, 0];
+      p.root.rot[1] = face + Math.sin(k * 0.2) * 0.35;
+      break;
+    }
+    case 3: { // robot: brazos en ángulo y giros secos
+      const step = Math.floor(k / Math.PI) % 4;
+      const twist = [0.6, 0, -0.6, 0][step];
+      p.body.pos[1] = 0;
+      p.arms[0].rot = [step % 2 ? -1.5 : 0, 0, step % 2 ? -0.2 : -1.5];
+      p.arms[1].rot = [step % 2 ? 0 : -1.5, 0, step % 2 ? 1.5 : 0.2];
+      p.head.rot = [0, -twist * 0.8, 0];
+      p.legs[0].rot[0] = step === 1 ? -0.4 : 0;
+      p.legs[1].rot[0] = step === 3 ? -0.4 : 0;
+      p.root.rot[1] = face + twist;
+      break;
+    }
+    default: { // bote con los brazos arriba
+      p.body.pos[1] = Math.abs(b) * 0.28;
+      p.arms[0].rot = [0, 0, -2.4 - b * 0.5];
+      p.arms[1].rot = [0, 0, 2.4 - b * 0.5];
+      p.legs[0].rot[0] = b * 0.3;
+      p.legs[1].rot[0] = -b * 0.3;
+      p.head.rot = [b * 0.25, 0, 0];
+      p.root.rot[1] = face + Math.sin(t * 0.8 + p.phase) * 0.9;
+    }
+  }
+}
+
 export function animatePerson(p, t) {
-  if (p.dancing) {
-    const b = Math.sin(t * 7 + p.phase);
-    p.body.pos[1] = Math.abs(b) * 0.28;
-    p.arms[0].rot = [0, 0, -2.4 - b * 0.5];
-    p.arms[1].rot = [0, 0, 2.4 - b * 0.5];
-    p.legs[0].rot[0] = b * 0.3;
-    p.legs[1].rot[0] = -b * 0.3;
-    p.root.rot[1] = p.phase + Math.sin(t * 0.8 + p.phase) * 1.2;
-    p.head.rot = [Math.sin(t * 7 + p.phase) * 0.25, 0, 0];
+  if (p.dancing && !p.walking) {
+    dance(p, t);
     return;
   }
+  p.legs[0].rot[2] = p.legs[1].rot[2] = 0;
+  p.body.rot[2] = 0;
   const s = p.walking ? Math.sin(t * 11 + p.phase) : 0;
   p.legs[0].rot[0] = s * 0.7;
   p.legs[1].rot[0] = -s * 0.7;
@@ -277,14 +348,28 @@ export function animatePerson(p, t) {
   p.body.rot[0] = p.sad ? 0.12 : 0;
 }
 
-// invitados que ya están bailando cuando empieza el directo
+// gente de ambiente (sin nombre): junto a la piscina y delante del DJ. La pista es solo para los invitados.
 const crowd = [];
-for (let i = 0; i < 14; i++) {
+const AMBIENT = [[-9.2, -7.7, 0.3], [-7.2, -7.5, 0], [-3.4, -7.6, -0.3], [-10.6, -10.2, 1.2], [5.4, -9.0, Math.PI], [7.0, -8.8, Math.PI], [8.6, -9.1, Math.PI]];
+AMBIENT.forEach(([x, z, face], i) => {
   const p = makePerson(100 + i * 7);
   p.dancing = true;
-  p.root.pos = [rand(...DANCE_AREA.x), 0, rand(...DANCE_AREA.z)];
+  p.dance = i % DANCES;
+  p.tempo = 6 + (i % 3);
+  p.facing = face;
+  p.root.pos = [x, 0, z];
   crowd.push(p);
   scene.add(p.root);
+});
+
+// foco que ilumina a un invitado de la pista (va rotando)
+const spot = group(0, 0, 0);
+spot.add(N('cyl', 0xfff3c4, 0, 4, 0, 1.4, 8, 1.4, { glow: 1, alpha: 0.16 }), N('cyl', 0xfff3c4, 0, 0.05, 0, 1.3, 0.04, 1.3, { glow: 1, alpha: 0.35 }));
+spot.visible = false;
+scene.add(spot);
+export function setSpot(pos) {
+  spot.visible = Boolean(pos);
+  if (pos) spot.pos = [pos[0], 0, pos[2]];
 }
 
 // ---------- portero ----------

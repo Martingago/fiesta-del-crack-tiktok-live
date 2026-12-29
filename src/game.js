@@ -7,6 +7,7 @@ export class Game {
     this.seen = new Set();
     this.round = 1;
     this.saved = 0;
+    this.inside = []; // invitados aceptados esta noche (la pista de baile), en orden de entrada
     this.rejected = 0;
     this.paused = false;
     this.manual = false;
@@ -22,6 +23,7 @@ export class Game {
       round: this.round,
       capacity: this.capacity,
       saved: this.saved,
+      inside: this.inside,
       rejected: this.rejected,
       paused: this.paused,
       manual: this.manual,
@@ -170,8 +172,10 @@ export class Game {
         }
       }
 
-      if (accept) this.saved++;
-      else this.rejected++;
+      if (accept) {
+        this.saved++;
+        this.inside.push({ id: person.id, name: person.name, bot: Boolean(person.bot) });
+      } else this.rejected++;
       const shown = this.wait(`turn:${person.id}`, this.ackTimeoutMs);
       this.emit('verdict', {
         id: person.id, name: person.name, accept, reason, speech, audio,
@@ -197,6 +201,7 @@ export class Game {
     await shown;
     this.round++;
     this.saved = 0;
+    this.inside = [];
     this.rejected = 0;
     this.seen = new Set(this.queue.map((p) => p.userId).filter(Boolean));
     this.busy = false;

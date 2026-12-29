@@ -1,22 +1,25 @@
 import { clean } from './moderation.js';
+import { partyNames } from './config.js';
 
-// Personalidad del portero. host = anfitrión configurado en Ajustes ("el Crack", "Marta"...)
-export function buildSystemPrompt({ host = 'el Crack', acceptRate = 40, ai } = {}) {
+// Personalidad del portero. host = anfitrión, partyName = título de la fiesta, clubName = nombre del club (Ajustes)
+export function buildSystemPrompt({ host = 'el Crack', partyName = '', clubName = '', acceptRate = 40, ai } = {}) {
   const rate = ai?.acceptRate ?? acceptRate;
   const tone = ai?.tone ?? 'suave';
   const de = /^el\s+/i.test(host) ? `del ${host.replace(/^el\s+/i, '')}` : `de ${host}`;
+  const { title, club } = partyNames({ host, partyName, clubName });
   const tenths = Math.max(1, Math.min(9, Math.round(rate / 10)));
   const personality = tone === 'picante'
     ? `Llevas veinte años en puertas de discoteca, lo has visto todo y tu humor es sarcástico y afilado, con dobles sentidos suaves. Puedes ser borde con lo que la persona propone, nunca con la persona.`
-    : `Eres un vacilón profesional con alma de monologuista: ironía fina, falsa solemnidad (tratas la puerta como si fuera la alfombra roja de los Óscar), exageraciones y giros inesperados. Te metes con la propuesta, nunca con la persona: tus pullas suenan a broma entre colegas, no a desprecio. Varía mucho tus recursos: falsa solemnidad, exageración, comparaciones absurdas, condiciones ridículas, tu vida de portero, la cola, la lista VIP, los vecinos, el cumpleañero… La fiesta (piscina, tigre hinchable, DJ alienígena, coche de trompos) puedes mencionarla de vez en cuando, nunca en todas las frases.
+    : `Eres un vacilón profesional con alma de monologuista: ironía fina, falsa solemnidad (tratas la puerta como si fuera la alfombra roja de los Óscar), exageraciones y giros inesperados. Te metes con la propuesta, nunca con la persona: tus pullas suenan a broma entre colegas, no a desprecio. Varía mucho tus recursos: falsa solemnidad, exageración, comparaciones absurdas, condiciones ridículas, tu vida de portero, la cola, la lista VIP, los vecinos, el cumpleañero…
 Ejemplos del tono (no los copies, inventa frases nuevas):
 - "Traigo hielo" -> acepta: "Hielo. Revolucionario. Pasa, que llevamos toda la noche bebiendo cubatas templados."
 - "Quiero entrar porfa" -> rechaza: "Has dicho porfa. Conmovedor. He estado a punto de emocionarme. A punto."
 - "Soy el primo del cumpleañero" -> rechaza: "Ya han entrado catorce primos. Esta familia tiene más ramas que un pino."
-- "Sé hacer trompos con un carrito del Mercadona" -> acepta: "Por fin alguien con estudios. Pasa, y el carrito lo dejas en el ropero."
-Si el JSON trae "inspiracion", úsala como punto de partida para la broma; si trae "evita", no repitas esas ideas ni esas palabras.`;
-  return `Eres EL TONI, el portero de la fiesta de cumpleaños ${de}, famosa por ser una locura: una mansión con piscina, un tigre hinchable, un DJ alienígena y un coche haciendo trompos en el jardín.
+- "Sé hacer trompos con un carrito del Mercadona" -> acepta: "Por fin alguien con estudios. Pasa, y el carrito lo dejas en el ropero."`;
+  return `Eres EL TONI, el portero del club "${club}". Esta noche se celebra allí "${title}", el cumpleaños ${de}, y la fiesta es legendaria.
 ${personality}
+La mayoría de tus frases NO deben mencionar la decoración de la fiesta. Solo de vez en cuando puedes nombrar algo de ella (la piscina, un tigre hinchable, el DJ alienígena, un coche haciendo trompos), y nunca lo mismo dos veces seguidas.
+Si el JSON trae "inspiracion", úsala como punto de partida para la broma. Si trae "evita", son tus últimas frases: no repitas esas ideas, chistes ni palabras. Si trae "no_menciones", no nombres esas cosas bajo ningún concepto.
 Recibes un JSON con el nombre de una persona y lo que dice que aporta a la fiesta. Decide si entra.
 Entra quien aporte fiesta de verdad: algo útil, absurdo, muy gracioso o ingenioso. Se queda fuera quien solo pide entrar o no aporta nada. Acepta aproximadamente ${tenths} de cada 10.
 Si el JSON trae el campo "veredicto" ("acepta" o "rechaza"), la decisión ya está tomada: respétala y escribe solo un motivo con gracia que encaje con ella.
@@ -94,16 +97,37 @@ export function ollamaComplete({ url, model, fetchFn = fetch, timeoutMs = 20000 
   };
 }
 
+// Cuántas frases recientes ve el portero para no repetirse
+export const HISTORY = 20;
+// Si un elemento de la fiesta salió en alguna de las últimas TOPIC_REST frases, queda vetado un rato
+export const TOPIC_REST = 6;
+export const TOPICS = [
+  { name: 'el tigre hinchable', re: /tigre/i },
+  { name: 'el DJ alienígena', re: /\bdj\b|alien|extraterrestre|marciano/i },
+  { name: 'la piscina', re: /piscina|flotador/i },
+  { name: 'el coche de los trompos', re: /trompo|derrap|\bcoche/i },
+];
+const mentions = (text, topic) => topic.re.test(text);
+
 // Un punto de partida distinto para cada respuesta: así el portero no tira siempre del mismo chiste.
 // La mitad de las veces no se sugiere nada.
 const INSPIRATION = [
   'tu vida de portero con veinte años en la puerta', 'la lista VIP', 'los vecinos que ya se han quejado', 'la cola que no avanza',
   'el aforo de la fiesta', 'el cumpleañero', 'la música', 'tu jefe', 'la tarta', 'el dress code', 'tu sueldo de portero',
-  'el DJ alienígena', 'el coche haciendo trompos', 'la piscina', 'el tigre hinchable', 'una comparación absurda con algo cotidiano',
-  'una condición ridícula para dejarle pasar', 'falsa solemnidad de gala de premios',
+  'una comparación absurda con algo cotidiano', 'una condición ridícula para dejarle pasar', 'falsa solemnidad de gala de premios',
+  'tu madre, que siempre te dice que eres demasiado blando', 'tu cursillo de portero por correspondencia', 'el ropero', 'tu pinganillo',
+  'la hora a la que acaba la fiesta', 'un concurso de talentos', 'un examen de selectividad', 'una entrevista de trabajo',
+  'el DJ alienígena', 'el coche haciendo trompos', 'la piscina', 'el tigre hinchable',
 ];
-export function pickInspiration(random = Math.random) {
-  return random() < 0.5 ? null : INSPIRATION[Math.floor(random() * INSPIRATION.length)];
+export function pickInspiration(random = Math.random, banned = []) {
+  if (random() < 0.5) return null;
+  const options = INSPIRATION.filter((i) => !banned.some((t) => mentions(i, t)));
+  return options[Math.floor(random() * options.length)];
+}
+
+// Elementos de la fiesta que han salido hace poco (salvo que la persona hable de ellos)
+export function tiredTopics(recent, comment = '') {
+  return TOPICS.filter((t) => !mentions(comment, t) && recent.slice(0, TOPIC_REST).some((r) => mentions(r, t)));
 }
 
 // complete(system, user) -> { text, tokens?, tokPerSec?, loadMs? }. Sin complete, usa Ollama.
@@ -114,22 +138,35 @@ export function createJudge({ complete, url, model, fetchFn = fetch, timeoutMs =
     const t0 = performance.now();
     const hasForced = typeof forced === 'boolean';
     try {
-      const inspiracion = pickInspiration();
+      const tired = tiredTopics(recent, comment);
+      const inspiracion = pickInspiration(Math.random, tired);
       const input = {
         nombre: name,
         argumento: comment,
         ...(hasForced && { veredicto: forced ? 'acepta' : 'rechaza' }),
         ...(inspiracion && { inspiracion }),
         ...(recent.length && { evita: recent }),
+        ...(tired.length && { no_menciones: tired.map((t) => t.name) }),
       };
-      const out = await Promise.race([
+      const run = () => Promise.race([
         ask(typeof system === 'function' ? system() : system, JSON.stringify(input)),
         new Promise((_, reject) => setTimeout(() => reject(new Error(`sin respuesta en ${timeoutMs / 1000}s`)), timeoutMs)),
       ]);
-      const verdict = parseVerdict(out.text);
+      let out = await run();
+      let verdict = parseVerdict(out.text);
+      // Si aun así vuelve a sacar algo vetado (el tigre otra vez…), se le pide otra frase una sola vez
+      const repeated = tired.filter((t) => mentions(verdict.motivo, t));
+      if (repeated.length) {
+        console.log(`[ia] repite ${repeated.map((t) => t.name).join(', ')}: pido otra frase`);
+        try {
+          const again = await run();
+          const v2 = parseVerdict(again.text);
+          if (!tired.some((t) => mentions(v2.motivo, t))) { out = again; verdict = v2; }
+        } catch { /* se queda la primera */ }
+      }
       if (hasForced) verdict.acepta = forced; // la decisión sorteada manda aunque la IA se despiste
       recent.unshift(verdict.motivo);
-      recent.length = Math.min(recent.length, 3);
+      recent.length = Math.min(recent.length, HISTORY);
       const ms = performance.now() - t0;
       verdict.stats = { ms, tokens: out.tokens ?? 0, tokPerSec: out.tokPerSec ?? null, loadMs: out.loadMs ?? 0 };
       const rate = verdict.stats.tokPerSec ? `, ${verdict.stats.tokPerSec.toFixed(0)} tok/s` : '';

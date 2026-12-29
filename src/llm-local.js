@@ -17,7 +17,7 @@ export function createLocalLlm({ modelPath, onStatus = () => {} }) {
       llama = await getLlama({ build: 'never', gpu: false });
     }
     const model = await llama.loadModel({ modelPath });
-    const context = await model.createContext({ contextSize: 2048 });
+    const context = await model.createContext({ contextSize: 4096 });
     const grammar = await llama.createGrammarForJsonSchema(SCHEMA);
     const sequence = context.getSequence();
     const gpu = llama.gpu ? String(llama.gpu).toUpperCase() : 'CPU';

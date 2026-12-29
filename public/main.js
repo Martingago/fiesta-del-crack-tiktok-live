@@ -7,7 +7,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const post = (url, body) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
 
 const people = new Map(); // id -> persona visible (cola, mostrador o caminando)
-const dancers = [];       // invitados aceptados que ya bailan en la fiesta
+const dancers = [];       // invitados aceptados en la pista (cada uno en su puesto, con su nombre)
+const slotOwner = new Map(); // índice del puesto -> invitado (también los que aún van de camino)
+let entries = 0;          // invitados que han entrado esta noche (para repartir puestos)
 let order = [];           // ids en la cola
 let now = 0;
 
@@ -116,14 +118,138 @@ function addPerson({ id, name, bot }, pos) {
 
 const rand = (a, b) => a + Math.random() * (b - a);
 
-// El aceptado se queda bailando en la fiesta (máximo 30; los más antiguos se van)
-function joinParty(p) {
-  p.label.remove();
-  people.delete(p.id);
-  p.happy = false;
+// ---------- pista de baile ----------
+let labelTimer = 0, labelTurn = 0; // turnos de nombres (ver updateFloorLabels)
+// Cada aceptado ocupa un puesto de los 100 y se queda bailando con su nombre hasta que acaba la noche.
+// Si el aforo es mayor de 100, el que lleva más tiempo dentro se va a la mansión y deja su sitio.
+const nameOf = ({ name, bot }) => {
+  const short = Array.from(name).length > 12 ? `${Array.from(name).slice(0, 11).join('')}…` : name;
+  return bot ? `🤖 ${short}` : short;
+};
+// Generador fijo por invitado: el mismo baile y ritmo aunque se recargue la pantalla
+function seeded(id) {
+  let x = (Number(id) * 2654435761) % 4294967296 || 1;
+  return () => ((x = (x * 1103515245 + 12345) % 2147483648) / 2147483648);
+}
+
+function reserveSlot() {
+  const slot = S.FLOOR_SLOTS[entries % S.FLOOR_SLOTS.length];
+  entries++;
+  const old = slotOwner.get(slot.index);
+  if (old) leaveFloor(old, [[slot.pos[0], 0, -25.6], [0, 0, -26.5]]);
+  return slot;
+}
+
+function startDancing(p, slot) {
+  const r = seeded(p.id);
+  p.slot = slot;
   p.dancing = true;
+  p.happy = false;
+  p.sad = false;
+  p.dance = Math.floor(r() * S.DANCES);
+  p.tempo = 5.5 + r() * 2.5;
+  p.phase = r() * 10;
+  p.facing = (r() - 0.5) * 0.5;
+  p.label.classList.remove('active');
+  p.label.classList.add('dancer');
+  slotOwner.set(slot.index, p);
+  if (!dancers.includes(p)) dancers.push(p);
+}
+
+// Aceptado: camina por la alfombra roja hasta su puesto
+function joinParty(p) {
+  const slot = reserveSlot();
+  people.delete(p.id);
   dancers.push(p);
-  while (dancers.length > 30) S.scene.remove(dancers.shift().root);
+  slotOwner.set(slot.index, p);
+  p.label.classList.remove('active');
+  p.label.classList.add('dancer', 'nuevo');
+  p.label.classList.remove('oculto');
+  setTimeout(() => p.label.classList.remove('nuevo'), 10000);
+  walk(p, [...S.ACCEPT_PATH.slice(0, 5), [slot.pos[0], 0, S.FLOOR_ENTRY_Z], slot.pos], 5).then(() => {
+    if (dancers.includes(p)) startDancing(p, slot);
+  });
+}
+
+// Al conectar o recargar la pantalla: los que ya estaban dentro aparecen en su puesto
+function restoreFloor(inside = []) {
+  clearFloor();
+  labelTimer = 0;
+  const shown = inside.slice(-S.FLOOR_SLOTS.length);
+  entries = inside.length - shown.length;
+  for (const g of shown) {
+    const slot = S.FLOOR_SLOTS[entries % S.FLOOR_SLOTS.length];
+    entries++;
+    const p = makeGuest(g, slot.pos);
+    startDancing(p, slot);
+  }
+}
+
+function makeGuest({ id, name, bot }, pos) {
+  const p = S.makePerson(id);
+  p.id = id;
+  p.root.pos = [...pos];
+  p.route = [];
+  p.label = document.createElement('div');
+  p.label.className = 'label';
+  p.label.textContent = nameOf({ name, bot });
+  if (bot) p.label.classList.add('bot');
+  $('labels').append(p.label);
+  S.scene.add(p.root);
+  return p;
+}
+
+function leaveFloor(p, route, speed = 4) {
+  const i = dancers.indexOf(p);
+  if (i >= 0) dancers.splice(i, 1);
+  if (p.slot && slotOwner.get(p.slot.index) === p) slotOwner.delete(p.slot.index);
+  if (spotOn === p) spotOn = null;
+  p.dancing = false;
+  leaving.add(p);
+  walk(p, route, speed).then(() => {
+    leaving.delete(p);
+    S.scene.remove(p.root);
+    p.label.remove();
+  });
+}
+const leaving = new Set();
+
+function clearFloor() {
+  for (const p of [...dancers, ...leaving]) { S.scene.remove(p.root); p.label.remove(); }
+  dancers.length = 0;
+  leaving.clear();
+  slotOwner.clear();
+  entries = 0;
+  spotOn = null;
+  S.setSpot(null);
+}
+
+// Fin de la noche: con la policía salen corriendo por los lados; con aforo completo entran en la mansión
+function emptyFloor(police) {
+  for (const p of [...dancers]) {
+    const x = p.root.pos[0];
+    const route = police
+      ? [[x < 0 ? -17 : 17, 0, p.root.pos[2] + rand(-1, 1)]]
+      : [[x * 0.5, 0, -25.4], [rand(-0.8, 0.8), 0, -26.6]];
+    p.happy = !police;
+    leaveFloor(p, route, police ? 7 : rand(3, 4.5));
+  }
+  entries = 0;
+  S.setSpot(null);
+}
+
+// Foco: cada pocos segundos ilumina a un invitado y agranda su nombre
+let spotOn = null, spotTimer = 4;
+function updateSpot(dt) {
+  spotTimer -= dt;
+  if (spotTimer > 0) return;
+  spotTimer = 3.2;
+  spotOn?.label.classList.remove('foco');
+  const settled = dancers.filter((p) => p.dancing && p !== spotOn);
+  spotOn = settled.length ? settled[Math.floor(Math.random() * settled.length)] : null;
+  spotOn?.label.classList.add('foco');
+  spotOn?.label.classList.remove('oculto');
+  S.setSpot(spotOn ? spotOn.root.pos : null);
 }
 
 // El rechazado acaba en el contenedor de basura
@@ -132,10 +258,6 @@ async function intoDumpster(p) {
   await walk(p, [[S.DUMPSTER[0], -1.5, S.DUMPSTER[2]]], 3);
   S.burst([S.DUMPSTER[0], 1.6, S.DUMPSTER[2]], 0x8a7f5a, 12, { speed: 1.2, size: 0.2, glow: 0.2 });
   removePerson(p);
-}
-
-function clearParty() {
-  for (const p of dancers.splice(0)) S.scene.remove(p.root);
 }
 
 function removePerson(p) {
@@ -234,8 +356,7 @@ async function verdict(e) {
     p.label.classList.remove('active');
     if (e.accept) {
       S.firework(-1.4, 9, -4);
-      const spot = [rand(...S.DANCE_AREA.x), 0, rand(...S.DANCE_AREA.z)];
-      walk(p, [...S.ACCEPT_PATH, spot], 5).then(() => joinParty(p));
+      joinParty(p);
     } else {
       walk(p, S.REJECT_PATH, 2.6).then(() => intoDumpster(p));
     }
@@ -253,8 +374,8 @@ async function launch(e) {
     $('police').classList.add('on');
     $('big').className = 'small';
     $('big').textContent = e.reason;
+    emptyFloor(true);
     for (let i = 0; i < 6; i++) { beep([960, 720], 'sawtooth', 0.35); await sleep(700); }
-    clearParty();
     $('big').textContent = `Se acabó la fiesta: ${e.saved} invitados a la calle`;
     await sleep(2500);
     S.setPolice(false);
@@ -268,8 +389,9 @@ async function launch(e) {
     $('big').className = 'small';
     $('big').textContent = `¡${e.saved} invitados dentro! ¡Que empiece la fiesta!`;
     await sleep(4500);
+    emptyFloor(false);
+    await sleep(2500);
     S.setFinale(false);
-    clearParty();
   }
   $('big').className = 'small';
   $('big').textContent = 'Nueva noche… se abren las puertas';
@@ -278,11 +400,22 @@ async function launch(e) {
   post('/api/ack', { key: 'launch' });
 }
 
+// Encoge un texto (tamaño base en cqw) para que no ocupe más de `share` del ancho de la pantalla
+function fitText(el, base, share) {
+  el.style.fontSize = `${base}cqw`;
+  const max = (el.parentElement?.clientWidth || innerWidth) * share;
+  const w = el.scrollWidth;
+  if (w > max && w > 0) el.style.fontSize = `${(base * max / w).toFixed(2)}cqw`;
+}
+
 function setParty(p) {
   if (!p) return;
   setVolume(p.audio);
   $('title').textContent = `🎂 ${p.title}`;
+  fitText($('title'), 6.4, 0.94);
   $('sign').textContent = p.sign;
+  // Nombres largos: el cartel encoge para no salirse de la fachada
+  fitText($('sign'), 4.6, 0.3);
   document.title = p.title;
   if (p.capacity) capacity = p.capacity;
 }
@@ -290,6 +423,7 @@ function setParty(p) {
 function reset(s) {
   setParty(s.party);
   for (const p of [...people.values()]) removePerson(p);
+  restoreFloor(previewGuests ?? s.inside);
   capacity = s.capacity;
   order = [...s.queue];
   stats(s);
@@ -321,25 +455,72 @@ $('start').onclick = () => {
   audioCtx = new AudioContext();
   $('start').remove();
 };
+// Vista previa de la pista llena: http://localhost:3000/?pista=100 (solo en esta pantalla, no cambia el juego)
+let previewGuests = null;
+const preview = Number(new URLSearchParams(location.search).get('pista'));
+if (preview > 0) {
+  const names = ['lucia_99', 'marco_bcn', 'sara.disco', 'dani_zzz', 'nuria_trompos', 'pablito_22', 'vero.vip', 'lucas_mmm', 'carla_fiestera', 'javi.dj', 'andrea_glitter', 'toni_no_el_portero'];
+  const fake = Array.from({ length: Math.min(1000, preview) }, (_, i) => ({ id: 100000 + i, name: `${names[i % names.length]}${i >= names.length ? i : ''}`, bot: i % 7 === 3 }));
+  previewGuests = fake;
+}
 // En la app de escritorio el sonido se puede activar sin clic
 if (new URLSearchParams(location.search).has('app')) $('start').click();
 
+// ---------- nombres de la pista ----------
+// 100 nombres no caben a la vez sin pisarse: se enseñan por turnos los que caben, rotando, para que
+// todos salgan cada pocos segundos. El recién llegado y el del foco siempre se ven.
+function updateFloorLabels(dt) {
+  labelTimer -= dt;
+  if (labelTimer > 0) return;
+  labelTimer = 2.6;
+  const n = dancers.length;
+  if (!n) return;
+  labelTurn = (labelTurn + 7) % Math.max(1, n);
+  const rotated = dancers.map((p, i) => ({ p, k: (i - labelTurn + n) % n }));
+  const pri = (p) => (p.label.classList.contains('foco') ? 0 : p.label.classList.contains('nuevo') ? 1 : !p.dancing ? 2 : 3);
+  rotated.sort((a, b) => pri(a.p) - pri(b.p) || a.k - b.k);
+  const taken = [];
+  for (const { p } of rotated) {
+    const r = p.label.getBoundingClientRect();
+    const box = { l: r.left - 4, r: r.right + 4, t: r.top - 2, b: r.bottom + 2 };
+    const big = pri(p) < 2;
+    const free = big || !taken.some((o) => box.l < o.r && box.r > o.l && box.t < o.b && box.b > o.t);
+    p.label.classList.toggle('oculto', !free);
+    if (free) taken.push(box);
+  }
+}
+
 // ---------- bucle ----------
+function placeLabel(p, height) {
+  const at = renderer.project([p.root.pos[0], p.root.pos[1] + height, p.root.pos[2]]);
+  p.label.style.display = at ? '' : 'none';
+  if (!at) return;
+  p.label.style.left = `${at.x.toFixed(1)}px`;
+  p.label.style.top = `${at.y.toFixed(1)}px`;
+  p.label.style.zIndex = String(Math.round(500 + p.root.pos[2] * 10)); // los de delante tapan a los de detrás
+}
+
+const fps = { n: 0, t0: 0, value: 0 };
+window.__fps = fps; // para medir el rendimiento en pruebas
 function frame(ms) {
+  const t0 = performance.now();
+  fps.n++;
+  if (ms - fps.t0 > 1000) { fps.value = fps.n * 1000 / (ms - fps.t0); fps.n = 0; fps.t0 = ms; }
   const t = ms / 1000, dt = Math.min(0.05, t - now || 0.016);
   now = t;
   for (const p of people.values()) { movePerson(p, dt); S.animatePerson(p, t); }
   S.updateScene(t, dt);
   S.camera.pos = [S.camera.base[0] + Math.sin(t * 0.15) * 0.35, S.camera.base[1], S.camera.base[2]];
-  for (const p of dancers) S.animatePerson(p, t);
+  for (const p of [...dancers, ...leaving]) { movePerson(p, dt); S.animatePerson(p, t); }
+  updateSpot(dt);
   renderer.render(S.scene, S.camera);
   const sign = renderer.project(S.SIGN_POS);
   if (sign) { $('sign').style.left = `${sign.x}px`; $('sign').style.top = `${sign.y}px`; }
-  for (const p of people.values()) {
-    const at = renderer.project([p.root.pos[0], p.root.pos[1] + 2.15, p.root.pos[2]]);
-    p.label.style.display = at ? '' : 'none';
-    if (at) { p.label.style.left = `${at.x}px`; p.label.style.top = `${at.y}px`; }
-  }
+  for (const p of people.values()) placeLabel(p, 2.15);
+  for (const p of dancers) placeLabel(p, 2.1);
+  updateFloorLabels(dt);
+  for (const p of leaving) placeLabel(p, 2.15);
+  fps.ms = (fps.ms ?? 0) * 0.95 + (performance.now() - t0) * 0.05; // coste medio del fotograma en JS
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

@@ -183,6 +183,21 @@ test('ajustes: valores válidos aunque el formulario venga mal', async () => {
   assert.equal(signText('la Reina del Baile'), 'REINA DEL BA CLUB');
 });
 
+test('ajustes: nombre de fiesta y de club independientes del anfitrión', async () => {
+  const { sanitize, merge, DEFAULTS, partyNames } = await import('../src/config.js');
+  const { buildSystemPrompt } = await import('../src/judge.js');
+  // vacíos: se sacan del anfitrión, como antes
+  assert.deepEqual(partyNames(sanitize(DEFAULTS)), { title: 'La fiesta del Crack', club: 'Crack Club', sign: 'CRACK CLUB' });
+  const c = sanitize(merge(DEFAULTS, { host: 'Marta', partyName: '  Noche Blanca ', clubName: 'Flamingo Beach Club de Playa Grande' }));
+  assert.equal(c.partyName, 'Noche Blanca');
+  assert.equal(c.clubName.length, 22);
+  const n = partyNames({ ...c, clubName: 'Flamingo Beach' });
+  assert.deepEqual(n, { title: 'Noche Blanca', club: 'Flamingo Beach', sign: 'FLAMINGO BEACH' });
+  const prompt = buildSystemPrompt({ ...c, clubName: 'Flamingo Beach' });
+  assert.match(prompt, /portero del club "Flamingo Beach"/);
+  assert.match(prompt, /"Noche Blanca", el cumpleaños de Marta/);
+});
+
 test('ajustes: se guardan y se vuelven a leer', async () => {
   const { createConfigStore } = await import('../src/config.js');
   const { mkdtemp } = await import('node:fs/promises');
@@ -343,7 +358,9 @@ test('el portero recibe inspiración variada y sus últimas frases para no repet
   let n = 0;
   const judge = createJudge({ complete: async (sys, user) => { inputs.push(JSON.parse(user)); return { text: `{"acepta":false,"motivo":"frase ${++n}","ofensivo":false}` }; } });
   for (let i = 0; i < 40; i++) await judge({ name: 'A', comment: 'hola' });
-  assert.deepEqual(inputs[5].evita, ['frase 5', 'frase 4', 'frase 3']);
+  assert.deepEqual(inputs[5].evita, ['frase 5', 'frase 4', 'frase 3', 'frase 2', 'frase 1']);
+  assert.equal(inputs[39].evita.length, 20);
+  assert.equal(inputs[39].evita[0], 'frase 39');
   const ideas = inputs.map((x) => x.inspiracion).filter(Boolean);
   assert.ok(ideas.length > 8 && ideas.length < 32, `inspiraciones: ${ideas.length}`);
   assert.ok(new Set(ideas).size > 5);
@@ -367,4 +384,56 @@ test('repetir: con la casilla marcada se puede volver a la cola, pero no estar d
   game.allowRepeat = false;
   assert.equal(game.addComment({ userId: 'u', name: 'Ana', comment: 'otra vez yo' }), false); // sin la casilla: una vez por noche
   assert.match(events.filter((e) => e.type === 'incoming').at(-1).reason, /ya particip/);
+});
+
+test('el portero no repite el tigre: lo veta un rato y pide otra frase si insiste', async () => {
+  const { createJudge, tiredTopics } = await import('../src/judge.js');
+  const inputs = [];
+  const answers = ['El tigre hinchable te aprueba. Pasa.', 'El tigre otra vez dice que no.', 'Tu propuesta me ha dejado sin palabras. Fuera.'];
+  const judge = createJudge({ complete: async (sys, user) => { inputs.push(JSON.parse(user)); return { text: JSON.stringify({ acepta: false, motivo: answers.shift() ?? 'Vale.', ofensivo: false }) }; } });
+  await judge({ name: 'A', comment: 'traigo hielo' });
+  assert.equal(inputs[0].no_menciones, undefined);
+  const v = await judge({ name: 'B', comment: 'traigo pizza' });
+  assert.deepEqual(inputs[1].no_menciones, ['el tigre hinchable']);
+  assert.equal(inputs.length, 3, 'repite el tigre: se pide otra frase');
+  assert.equal(v.motivo, 'Tu propuesta me ha dejado sin palabras. Fuera.');
+  // Si la persona habla del tigre, el portero sí puede contestarle sobre el tigre
+  assert.deepEqual(tiredTopics(['El tigre mola'], 'Traigo comida para el tigre'), []);
+});
+
+test('los bots no repiten excusa hasta agotar la lista', async () => {
+  const { bag } = await import('../src/bots.js');
+  const next = bag(['a', 'b', 'c', 'd']);
+  const round = [next(), next(), next(), next()];
+  assert.equal(new Set(round).size, 4);
+  const second = next();
+  assert.notEqual(second, round[3]);
+});
+
+test('pista de baile: el servidor recuerda quién está dentro y lo vacía al acabar la noche', async () => {
+  const { game, events } = setup({ capacity: 3, filter: 'todo' });
+  game.addComment({ userId: 'a', name: 'Ana', comment: 'yo cocino' });
+  game.addComment({ userId: 'b', name: 'Bea', comment: 'quiero entrar porfa' });
+  game.addComment({ userId: 'c', name: 'Carlos', comment: 'soy piloto' });
+  await tick();
+  // quien recarga la pantalla recibe la lista y vuelve a pintar a cada uno en su puesto
+  assert.deepEqual(game.snapshot().inside.map((g) => g.name), ['Ana', 'Carlos']);
+  game.requestLaunch('Redada');
+  await tick();
+  assert.ok(events.some((e) => e.type === 'launch' && e.reason === 'Redada'));
+  assert.deepEqual(game.snapshot().inside, []);
+});
+
+test('pista de baile: 100 puestos fijos, de delante hacia atrás y sin pisar palmeras', async () => {
+  const { FLOOR_SLOTS, DANCES } = await import('../public/scene.js');
+  assert.equal(FLOOR_SLOTS.length, 100);
+  assert.equal(DANCES, 4);
+  for (let i = 0; i < FLOOR_SLOTS.length; i++) {
+    for (let j = i + 1; j < FLOOR_SLOTS.length; j++) {
+      const [a, b] = [FLOOR_SLOTS[i].pos, FLOOR_SLOTS[j].pos];
+      assert.ok(Math.hypot(a[0] - b[0], a[2] - b[2]) > 0.75, 'dos puestos demasiado juntos');
+    }
+  }
+  const avgRow = (list) => list.reduce((s, x) => s + x.row, 0) / list.length;
+  assert.ok(avgRow(FLOOR_SLOTS.slice(0, 20)) < avgRow(FLOOR_SLOTS.slice(-20)), 'los primeros entran delante');
 });

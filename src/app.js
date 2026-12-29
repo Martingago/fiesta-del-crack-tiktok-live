@@ -11,7 +11,7 @@ import { createTts } from './tts.js';
 import { connectTikTok } from './tiktok.js';
 import { clean, setExtraBlocked } from './moderation.js';
 import { createVoicePool } from './voices.js';
-import { createConfigStore, partyTitle, signText } from './config.js';
+import { createConfigStore, partyNames } from './config.js';
 import { createAssets, MODELS, VOICES, RECOMMENDED_VOICES } from './assets.js';
 import { createLocalTts } from './tts-local.js';
 import { createLocalLlm } from './llm-local.js';
@@ -77,7 +77,8 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
 
   const party = () => {
     const c = store.get();
-    return { host: c.host, title: partyTitle(c.host), sign: signText(c.host), capacity: c.capacity, audio: c.audio };
+    const { title, club, sign } = partyNames(c);
+    return { host: c.host, title, club, sign, capacity: c.capacity, audio: c.audio };
   };
 
   // ---------- servicios (se rehacen cuando cambian los ajustes) ----------

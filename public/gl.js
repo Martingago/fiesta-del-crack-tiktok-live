@@ -134,10 +134,14 @@ export function createRenderer(canvas) {
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   let viewProj = new Float32Array(16);
 
+  let bound = null; // con 100 invitados hay miles de piezas: no se vuelve a enlazar la misma malla
   function draw(list, mesh, m, node) {
-    gl.bindBuffer(gl.ARRAY_BUFFER, meshes[mesh].buf);
-    gl.vertexAttribPointer(ap, 3, gl.FLOAT, false, 24, 0);
-    gl.vertexAttribPointer(an, 3, gl.FLOAT, false, 24, 12);
+    if (bound !== mesh) {
+      bound = mesh;
+      gl.bindBuffer(gl.ARRAY_BUFFER, meshes[mesh].buf);
+      gl.vertexAttribPointer(ap, 3, gl.FLOAT, false, 24, 0);
+      gl.vertexAttribPointer(an, 3, gl.FLOAT, false, 24, 12);
+    }
     gl.uniformMatrix4fv(loc.m, false, m);
     gl.uniformMatrix3fv(loc.nm, false, normalMatrix(m));
     gl.uniform3fv(loc.color, node.color);
@@ -152,6 +156,7 @@ export function createRenderer(canvas) {
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       gl.viewport(0, 0, w, h);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      bound = null;
       const f = 1 / Math.tan((camera.fov * Math.PI) / 360), near = 0.5, far = 200;
       const proj = new Float32Array([f / (w / h), 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, (2 * far * near) / (near - far), 0]);
       const z = norm(sub(camera.pos, camera.target)), x = norm(cross([0, 1, 0], z)), y = cross(z, x);
