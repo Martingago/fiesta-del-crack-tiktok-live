@@ -26,33 +26,41 @@ export class Game {
       paused: this.paused,
       manual: this.manual,
       filter: this.filter,
+      bots: this.bots ?? null,
       current: this.current && { id: this.current.id, name: this.current.name, comment: this.current.comment },
-      queue: this.queue.map(({ id, name, comment }) => ({ id, name, comment })),
+      queue: this.queue.map(({ id, name, comment, bot }) => ({ id, name, comment, bot })),
     };
   }
 
   // Cada comentario que llega se registra (aceptado o no) para el panel y la consola.
-  addComment({ userId, name, comment, handle }) {
+  // verdict: decisión ya sorteada (solo invitados de relleno); la IA escribe el motivo acorde
+  addComment({ userId, name, comment, handle, bot = false, verdict }) {
     const text = clean(comment, 140);
     const shownRaw = clean(name, 24);
     const log = (accepted, reason) => {
-      this.emit('incoming', { at: Date.now(), name: shownRaw || handle || '?', comment: text, accepted, reason });
+      this.emit('incoming', { at: Date.now(), name: shownRaw || handle || '?', comment: text, accepted, reason, bot });
       return accepted;
     };
     if (!userId) return log(false, 'sin usuario');
     if (text.length < 4) return log(false, text ? 'demasiado corto' : 'vacío');
     if (!speechText(text)) return log(false, 'solo emojis o símbolos');
     if (isBlocked(text)) return log(false, 'palabra bloqueada');
-    if (this.filter === 'frases' && !looksLikePitch(text)) return log(false, 'no es una propuesta');
+    if (this.filter === 'frases' && !bot && !looksLikePitch(text)) return log(false, 'no es una propuesta');
     if (this.seen.has(userId)) return log(false, 'ya participó en este vuelo');
     if (this.queue.length >= this.maxQueue) return log(false, 'cola llena');
     this.seen.add(userId); // una oportunidad por persona y vuelo
     let shown = clean(name, 20);
     if (!shown || isBlocked(shown)) shown = `Humano ${this.nextId}`;
-    const person = { id: this.nextId++, userId, name: shown, comment: text };
-    this.queue.push(person);
-    log(true, `en cola (puesto ${this.queue.length})`);
-    this.emit('join', { id: person.id, name: person.name, comment: person.comment });
+    const person = { id: this.nextId++, userId, name: shown, comment: text, bot, ...(typeof verdict === 'boolean' && { forced: verdict }) };
+    // Los comentarios reales se cuelan por delante de los invitados de relleno
+    let pos = this.queue.length;
+    if (!bot) {
+      const firstBot = this.queue.findIndex((p) => p.bot);
+      if (firstBot >= 0) pos = firstBot;
+    }
+    this.queue.splice(pos, 0, person);
+    log(true, `${bot ? 'invitado de relleno · ' : ''}en cola (puesto ${pos + 1})`);
+    this.emit('join', { id: person.id, name: person.name, comment: person.comment, bot, pos });
     this.tick();
     return true;
   }
@@ -141,7 +149,7 @@ export class Game {
         this.emit('incoming', { at: Date.now(), name: person.name, comment: person.comment, accepted: false, reason: 'la IA lo marcó como ofensivo' });
         return;
       }
-      this.emit('turn', { id: person.id, name: person.name, comment: person.comment, speech: commentSpeech, audio: commentAudio });
+      this.emit('turn', { id: person.id, name: person.name, comment: person.comment, bot: person.bot, speech: commentSpeech, audio: commentAudio });
 
       let accept = verdict.acepta;
       let reason = verdict.motivo;

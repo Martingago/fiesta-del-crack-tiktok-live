@@ -88,15 +88,36 @@
     </section>
 
     <section>
+      <h2>🤖 Ambiente: invitados de relleno</h2>
+      <p class="hint">Para directos con poca gente: aparecen invitados inventados con excusas absurdas, así la cola se mueve, el Toni habla y el público ve cómo se juega. Salen marcados con 🤖 «invitado de la casa» para que nadie piense que son espectadores reales. También se encienden y apagan desde el panel.</p>
+      <label class="check"><input type="checkbox" id="botsEnabled"> Activar invitados de relleno</label>
+      <label for="botsRate">Ritmo: <b id="botsRateV">10</b> comentarios por minuto como máximo</label>
+      <input type="range" id="botsRate" min="1" max="30" step="1">
+      <label for="botsAccept">De los invitados de relleno entra el <b id="botsAcceptV">30</b>%</label>
+      <input type="range" id="botsAccept" min="0" max="100" step="5">
+      <div class="hint">Se sortea antes de que hablen: los que van a quedarse fuera suelen traer excusas flojas y el Toni solo pone la frase.</div>
+      <label for="botsMode">Cuándo aparecen</label>
+      <select id="botsMode">
+        <option value="vacia">Solo cuando la cola está vacía</option>
+        <option value="minimo">Siempre que haya menos de 3 personas en cola</option>
+      </select>
+      <div class="hint">Los comentarios reales siempre tienen prioridad: si la gente comenta, los de relleno dejan de aparecer.</div>
+    </section>
+
+    <section>
       <h2>📱 TikTok</h2>
       <label for="tiktokUser">Tu usuario de TikTok</label>
       <input type="text" id="tiktokUser" placeholder="@tu_usuario">
       <div class="hint">Debe estar en directo para que lleguen comentarios. Si no está en directo, la app espera y reintenta sola.</div>
-      <p class="row">Estado: <span class="pill" id="ttState">—</span> <span class="hint" id="ttInfo"></span> <button type="button" class="small" id="reconnect">Reconectar</button></p>
+      <p class="row">Estado: <span class="pill" id="ttState">—</span> <span class="hint" id="ttInfo"></span> <button type="button" class="small" id="reconnect">Reconectar</button> <button type="button" class="small" id="openTikTok">Abrir TikTok</button></p>
+      <div class="hint" id="openTikTokHint">Si no encuentra tu directo estando en directo, pulsa «Abrir TikTok», inicia sesión con tu cuenta (la sesión se guarda solo en este PC) y cierra la ventana.</div>
       <details>
         <summary class="hint">Opciones avanzadas</summary>
         <label for="tiktokKey">Clave de Euler Stream (opcional)</label>
         <input type="password" id="tiktokKey" placeholder="déjalo vacío si no tienes">
+        <label for="tiktokRoom">ID de la sala (solo si no conecta de otra forma)</label>
+        <input type="text" id="tiktokRoom" inputmode="numeric" placeholder="vacío = buscarla automáticamente">
+        <div class="hint">Número largo del directo actual. Cambia en cada directo: bórralo al terminar.</div>
         <div class="hint">Sin clave, el límite de conexiones va por tu conexión a internet. Con una clave gratuita de <a href="https://www.eulerstream.com" target="_blank">eulerstream.com</a> va por tu cuenta y es mayor.</div>
       </details>
     </section>
@@ -125,6 +146,12 @@
           <div class="grow"><label for="ollamaModel">Modelo de Ollama</label><input type="text" id="ollamaModel"></div>
         </div>
       </div>
+      <label for="tone">Tono del portero</label>
+      <select id="tone">
+        <option value="suave">Irónico y vacilón (recomendado para TikTok)</option>
+        <option value="picante">Más sarcástico (más riesgo de denuncias)</option>
+      </select>
+      <div class="hint">El tono irónico vacila con lo que propone cada uno, nunca con la persona, y sin palabrotas: tiene gracia y es difícil de denunciar.</div>
       <label for="acceptRate">Lo exigente que es el portero: deja entrar a <b id="acceptRateV">40</b>% aprox.</label>
       <input type="range" id="acceptRate" min="10" max="90" step="10">
     </section>
@@ -301,6 +328,8 @@ function toggles() {
   $('voiceExternal').classList.toggle('hidden', ve !== 'piper' && ve !== 'openai');
   $('titlePreview').textContent = partyTitle($('host').value || 'el Crack');
   $('acceptRateV').textContent = $('acceptRate').value;
+  $('botsRateV').textContent = $('botsRate').value;
+  $('botsAcceptV').textContent = $('botsAccept').value;
   $('speedV').textContent = $('speed').value;
 }
 
@@ -315,11 +344,19 @@ function fill() {
   $('extraBlocked').value = c.extraBlocked;
   $('tiktokUser').value = c.tiktok.user ? `@${c.tiktok.user}` : '';
   $('tiktokKey').value = c.tiktok.apiKey;
+  $('tiktokRoom').value = c.tiktok.roomId || '';
+  $('openTikTok').classList.toggle('hidden', !data.desktop);
+  $('openTikTokHint').classList.toggle('hidden', !data.desktop);
   $('aiEngine').value = c.ai.engine;
   $('customModel').value = c.ai.customModel;
   $('ollamaUrl').value = c.ai.ollamaUrl;
   $('ollamaModel').value = c.ai.ollamaModel;
   $('acceptRate').value = c.ai.acceptRate;
+  $('tone').value = c.ai.tone || 'suave';
+  $('botsEnabled').checked = c.bots.enabled;
+  $('botsRate').value = c.bots.perMinute;
+  $('botsMode').value = c.bots.mode;
+  $('botsAccept').value = c.bots.acceptRate ?? 30;
   $('voiceEngine').value = c.voice.engine;
   $('guardSpeaker').value = String(c.voice.guardSpeaker);
   $('speed').value = c.voice.speed;
@@ -343,12 +380,14 @@ function collect() {
     filter: $('filter').value,
     launchOnLimit: $('launchOnLimit').checked,
     extraBlocked: $('extraBlocked').value,
-    tiktok: { user: $('tiktokUser').value, apiKey: $('tiktokKey').value },
+    bots: { enabled: $('botsEnabled').checked, perMinute: Number($('botsRate').value), mode: $('botsMode').value, acceptRate: Number($('botsAccept').value) },
+    tiktok: { user: $('tiktokUser').value, apiKey: $('tiktokKey').value, roomId: $('tiktokRoom').value },
     ai: {
       engine: $('aiEngine').value,
       model: document.querySelector('input[name=model]:checked')?.value || 'recomendado',
       customModel: $('customModel').value,
       acceptRate: Number($('acceptRate').value),
+      tone: $('tone').value,
       ollamaUrl: $('ollamaUrl').value,
       ollamaModel: $('ollamaModel').value,
     },
@@ -416,6 +455,7 @@ $('downloadAll').onclick = async () => {
   setTimeout(refresh, 500);
 };
 $('reconnect').onclick = () => post('/api/reconnect');
+$('openTikTok').onclick = () => post('/api/tiktok-open');
 $('testGuard').onclick = async () => {
   if (dirty) { data = await post('/api/config', collect()); fill(); $('saved').textContent = '✓ Guardado y aplicado'; }
   testVoice();

@@ -37,6 +37,7 @@
 <button id="manual">Modo manual: no</button>
 <button id="launch">Aforo completo ya</button>
 <button id="filter">Filtro: propuestas</button>
+<button id="botsBtn" title="Invitados de relleno (🤖) cuando hay poca gente">🤖 Relleno: no</button>
 <button id="simLimit" title="Prueba lo que pasa cuando se alcanza el límite de Euler Stream: llega la policía">Simular límite (policía)</button>
 <div id="vol">
   <b>🔊 Volumen</b>
@@ -65,6 +66,7 @@ function draw() {
   $('#pause').textContent = state.paused ? 'Reanudar' : 'Pausar';
   $('#manual').textContent = `Modo manual: ${state.manual ? 'sí' : 'no'}`;
   $('#filter').textContent = `Filtro: ${state.filter === 'todo' ? 'todos los comentarios' : 'solo propuestas'}`;
+  $('#botsBtn').textContent = `🤖 Relleno: ${state.bots?.enabled ? `sí (${state.bots.perMinute}/min)` : 'no'}`;
   const c = state.current;
   $('#now').textContent = c ? `${c.name}: “${c.comment}”` + (suggestion ? ` — IA sugiere ${suggestion.accept ? 'ENTRA' : 'FUERA'}: ${suggestion.reason}` : '') : 'Nadie en la puerta';
   $('#queue').replaceChildren(...state.queue.map((p) => {
@@ -72,7 +74,7 @@ function draw() {
     const b = document.createElement('button');
     b.textContent = 'quitar';
     b.onclick = () => post('/api/remove', { id: p.id });
-    li.append(`${p.name}: ${p.comment} `, b);
+    li.append(`${p.bot ? '🤖 ' : ''}${p.name}: ${p.comment} `, b);
     return li;
   }));
 }
@@ -123,7 +125,7 @@ function addLog(e) {
   time.textContent = new Date(e.at).toLocaleTimeString();
   const text = document.createElement('span');
   text.className = e.accepted ? 'ok' : '';
-  text.textContent = `${e.accepted ? '✅' : '✗'} ${e.name}: ${e.comment || '(vacío)'} `;
+  text.textContent = `${e.accepted ? '✅' : '✗'} ${e.bot ? '🤖 ' : ''}${e.name}: ${e.comment || '(vacío)'} `;
   const why = document.createElement('span');
   why.className = 'why';
   why.textContent = e.reason;
@@ -134,6 +136,7 @@ function addLog(e) {
 $('#onlyOk').onchange = () => { for (const li of $('#log').children) li.hidden = $('#onlyOk').checked && !li.dataset.ok; };
 $('#clearLog').onclick = () => { $('#log').replaceChildren(); total = accepted = 0; $('#logCount').textContent = ''; };
 $('#simLimit').onclick = () => post('/api/simulate-limit');
+$('#botsBtn').onclick = () => post('/api/bots', { enabled: !state.bots?.enabled });
 $('#filter').onclick = () => post('/api/filter', { value: state.filter === 'todo' ? 'frases' : 'todo' });
 
 new EventSource('/events').onmessage = ({ data }) => {
@@ -149,7 +152,7 @@ new EventSource('/events').onmessage = ({ data }) => {
   if (e.type === 'config') { drawVolume(e.audio); $('#ptitle').textContent = `Panel · ${e.title}`; document.title = `Panel · ${e.title}`; return; }
   if (e.type === 'ai' || e.type === 'download') return;
   if (e.type === 'hello' || e.type === 'state') state = e;
-  if (e.type === 'join') state.queue.push(e);
+  if (e.type === 'join') state.queue.splice(e.pos ?? state.queue.length, 0, e);
   if (e.type === 'remove') state.queue = state.queue.filter((p) => p.id !== e.id);
   if (e.type === 'turn') { state.current = e; state.queue = state.queue.filter((p) => p.id !== e.id); suggestion = null; }
   if (e.type === 'suggestion') suggestion = e;

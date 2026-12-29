@@ -268,3 +268,71 @@ test('volumen: se valida y se guarda', async () => {
   assert.deepEqual(c.audio, { voice: 100, fx: 0, muted: false });
   assert.deepEqual(sanitize(merge(DEFAULTS, { audio: { voice: 35, muted: true } })).audio, { voice: 35, fx: 60, muted: true });
 });
+
+test('invitados de relleno: nombres y excusas variados, marcados como bot', async () => {
+  const { randomUsername, randomExcuse, createBots } = await import('../src/bots.js');
+  const names = new Set(Array.from({ length: 30 }, randomUsername));
+  assert.ok(names.size > 20);
+  for (const n of names) assert.ok(n.length <= 24 && /^[\w.]+$/.test(n), n);
+  assert.ok(randomExcuse().length > 4);
+  const events = [];
+  const game = new Game({ judge: async () => ({ acepta: true, motivo: 'ok', ofensivo: false }), speak: async () => null, emit: (t, d) => events.push({ type: t, ...d }) });
+  game.paused = false;
+  game.busy = true; // que no procese turnos en la prueba
+  const bots = createBots({ game, getConfig: () => ({ enabled: true, perMinute: 30, mode: 'vacia' }), tickMs: 5 });
+  await new Promise((r) => setTimeout(r, 40));
+  bots.stop();
+  assert.equal(game.queue.length, 1); // solo uno: con la cola no vacía deja de añadir
+  assert.equal(game.queue[0].bot, true);
+  assert.equal(events.find((e) => e.type === 'join').bot, true);
+});
+
+test('tono del portero: suave por defecto y sin humor negro', async () => {
+  const { buildSystemPrompt } = await import('../src/judge.js');
+  const suave = buildSystemPrompt({ host: 'el Crack', ai: { acceptRate: 40 } });
+  assert.match(suave, /vacilón profesional/);
+  assert.match(suave, /nunca con la persona/);
+  assert.doesNotMatch(suave, /negro/);
+  assert.match(buildSystemPrompt({ ai: { tone: 'picante', acceptRate: 40 } }), /sarcástico y afilado/);
+});
+
+test('los comentarios reales adelantan a los invitados de relleno', () => {
+  const game = new Game({ judge: async () => ({}), speak: async () => null, emit: () => {} });
+  game.paused = true;
+  game.addComment({ userId: 'b1', name: 'bot1', comment: 'traigo hielo', bot: true });
+  game.addComment({ userId: 'b2', name: 'bot2', comment: 'traigo pizza', bot: true });
+  game.addComment({ userId: 'r1', name: 'Real', comment: 'yo traigo tarta' });
+  assert.deepEqual(game.queue.map((p) => p.name), ['Real', 'bot1', 'bot2']);
+});
+
+test('invitados de relleno: el veredicto sorteado manda sobre la IA', async () => {
+  const { createJudge } = await import('../src/judge.js');
+  let seen;
+  const judge = createJudge({ complete: async (sys, user) => { seen = JSON.parse(user); return { text: '{"acepta":true,"motivo":"Uy, casi","ofensivo":false}' }; } });
+  const v = await judge({ name: 'bot', comment: 'Hola', forced: false });
+  assert.equal(seen.veredicto, 'rechaza');
+  assert.equal(v.acepta, false);
+  const real = await judge({ name: 'Ana', comment: 'traigo tarta' });
+  assert.equal(seen.veredicto, undefined); // a la gente real no se le impone nada
+  assert.equal(real.acepta, true);
+});
+
+test('invitados de relleno: la proporción de aceptados sigue el ajuste', async () => {
+  const { createBots } = await import('../src/bots.js');
+  const forced = [];
+  const fakeGame = { paused: false, queue: [], addComment: (c) => { forced.push(c.verdict); } };
+  const bots = createBots({ game: fakeGame, getConfig: () => ({ enabled: true, perMinute: 60000, mode: 'vacia', acceptRate: 20 }), tickMs: 1 });
+  await new Promise((r) => setTimeout(r, 400));
+  bots.stop();
+  const rate = forced.filter(Boolean).length / forced.length;
+  assert.ok(forced.length > 50, `solo ${forced.length}`);
+  assert.ok(rate > 0.08 && rate < 0.35, `proporción ${rate}`);
+});
+
+test('tono: el alcohol se permite de forma casual, sin animar a emborracharse', async () => {
+  const { buildSystemPrompt } = await import('../src/judge.js');
+  const p = buildSystemPrompt({ ai: { tone: 'suave', acceptRate: 40 } });
+  assert.match(p, /cubatas/);
+  assert.match(p, /sin animar a emborracharse/);
+  assert.match(p, /ni drogas/);
+});

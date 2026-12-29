@@ -1,6 +1,61 @@
 // App de escritorio: arranca el servidor dentro de la propia app y abre dos ventanas,
 // la Escena (para capturar en TikTok LIVE Studio) y el Panel (para el presentador).
 const { app, BrowserWindow, Menu, shell, dialog } = require('electron');
+
+// Sesión propia de TikTok (guarda cookies: si inicias sesión una vez, se recuerda)
+const TIKTOK_PARTITION = 'persist:tiktok';
+
+// Lee la sala del directo desde la propia página de TikTok, como lo haría un navegador normal.
+// Devuelve { roomId, live } o { roomId: null, reason }.
+const READ_ROOM = (user) => `(async () => {
+  const user = ${JSON.stringify(String(user).toLowerCase())};
+  const read = (id) => { try { return JSON.parse(document.getElementById(id)?.textContent || 'null'); } catch { return null; } };
+  const fromInfo = (info, src) => {
+    const u = info?.user || {};
+    if (!u.uniqueId || u.uniqueId.toLowerCase() !== user) return null;
+    const roomId = String(u.roomId || info.liveRoom?.roomId || '');
+    const status = info.liveRoom?.status ?? u.status;
+    return { roomId, live: roomId ? status === 2 || status === '2' : false, src };
+  };
+  // 1) Estado incrustado en la página
+  const sigi = read('SIGI_STATE') || window.SIGI_STATE;
+  let r = fromInfo(sigi?.LiveRoom?.liveRoomUserInfo, 'SIGI_STATE');
+  if (r) return r;
+  // 2) Consulta firmada por la propia página (TikTok añade sus firmas a window.fetch)
+  try {
+    const res = await fetch('/api-live/user/room/?aid=1988&app_name=tiktok_web&device_platform=web_pc&sourceType=54&uniqueId=' + encodeURIComponent(user), { credentials: 'include' });
+    const j = await res.json();
+    r = fromInfo(j?.data, 'api-live');
+    if (r) return r;
+  } catch {}
+  return null;
+})()`;
+
+async function resolveRoomId(user, timeoutMs = 25000) {
+  const win = new BrowserWindow({ show: false, width: 480, height: 900, webPreferences: { partition: TIKTOK_PARTITION, backgroundThrottling: false } });
+  win.webContents.setAudioMuted(true);
+  try {
+    await win.loadURL(`https://www.tiktok.com/@${encodeURIComponent(user)}/live`).catch(() => {});
+    const end = Date.now() + timeoutMs;
+    while (Date.now() < end && !win.isDestroyed()) {
+      const r = await win.webContents.executeJavaScript(READ_ROOM(user), true).catch(() => null);
+      if (r) {
+        console.log(`[tiktok] sala de @${user}: ${r.roomId || 'ninguna'} (${r.live ? 'en directo' : 'no está en directo'}, vía ${r.src})`);
+        return r;
+      }
+      await new Promise((res) => setTimeout(res, 1500));
+    }
+    return { roomId: null, reason: 'la página de TikTok no mostró los datos del directo (¿bloqueo o verificación?)' };
+  } finally {
+    if (!win.isDestroyed()) win.destroy();
+  }
+}
+
+// Ventana visible de TikTok para iniciar sesión o pasar una verificación
+function openTikTok(user) {
+  const win = new BrowserWindow({ width: 480, height: 860, title: 'TikTok', autoHideMenuBar: true, webPreferences: { partition: TIKTOK_PARTITION } });
+  win.loadURL(user ? `https://www.tiktok.com/@${encodeURIComponent(user)}/live` : 'https://www.tiktok.com/login');
+}
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
@@ -79,6 +134,7 @@ if (!app.requestSingleInstanceLock()) {
           { label: 'Panel del presentador', click: () => openPanel('control.html') },
           { label: 'Ajustes', click: () => openPanel('ajustes.html') },
           { type: 'separator' },
+          { label: 'Abrir TikTok (iniciar sesión)', click: () => openTikTok() },
           { label: 'Abrir carpeta de datos', click: () => shell.openPath(app.getPath('userData')) },
           { type: 'separator' },
           { role: 'quit', label: 'Salir' },
@@ -93,7 +149,7 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(async () => {
     try {
       const { startApp } = await import(pathToFileURL(path.join(__dirname, '..', 'src', 'app.js')).href);
-      server = await startApp({ dataDir: app.getPath('userData'), port: 3000, logChat: true });
+      server = await startApp({ dataDir: app.getPath('userData'), port: 3000, logChat: true, resolveRoomId, openTikTok });
     } catch (err) {
       dialog.showErrorBox('No se pudo arrancar', String(err?.stack || err));
       app.quit();

@@ -9,13 +9,15 @@ export const DEFAULTS = {
   filter: 'todo',            // todo | frases
   launchOnLimit: true,       // si se pierde TikTok por el límite, llega la policía
   extraBlocked: '',          // palabras extra separadas por comas
-  tiktok: { user: '', apiKey: '' },
+  tiktok: { user: '', apiKey: '', roomId: '' },
   audio: { voice: 100, fx: 60, muted: false }, // volúmenes en % (se cambian desde el panel)
+  bots: { enabled: false, perMinute: 10, mode: 'vacia', acceptRate: 30 }, // invitados de relleno (marcados con 🤖)
   ai: {
     engine: 'integrada',     // integrada | ollama
     model: 'recomendado',    // clave del catálogo o "personalizado"
     customModel: '',         // hf:usuario/repo:Q4_K_M o ruta a un .gguf
     acceptRate: 40,          // % aproximado de aceptados
+    tone: 'suave',           // suave (recomendado para TikTok) | picante
     ollamaUrl: 'http://127.0.0.1:11434',
     ollamaModel: 'qwen3.5:4b',
   },
@@ -61,12 +63,19 @@ export function sanitize(c) {
       fx: Math.round(num(c.audio?.fx, 0, 100, d.audio.fx)),
       muted: c.audio?.muted === true,
     },
-    tiktok: { user: str(c.tiktok?.user, 60).replace(/^@/, '').replace(/^https?:\/\/(www\.)?tiktok\.com\/@?/i, '').replace(/\/.*$/, ''), apiKey: str(c.tiktok?.apiKey, 200) },
+    bots: {
+      enabled: c.bots?.enabled === true,
+      perMinute: Math.round(num(c.bots?.perMinute, 1, 30, d.bots.perMinute)),
+      mode: c.bots?.mode === 'minimo' ? 'minimo' : 'vacia',
+      acceptRate: Math.round(num(c.bots?.acceptRate, 0, 100, d.bots.acceptRate)),
+    },
+    tiktok: { user: str(c.tiktok?.user, 60).replace(/^@/, '').replace(/^https?:\/\/(www\.)?tiktok\.com\/@?/i, '').replace(/\/.*$/, ''), apiKey: str(c.tiktok?.apiKey, 200), roomId: str(c.tiktok?.roomId, 30).replace(/\D/g, '') },
     ai: {
       engine: c.ai?.engine === 'ollama' ? 'ollama' : 'integrada',
       model: str(c.ai?.model, 40) || d.ai.model,
       customModel: str(c.ai?.customModel, 500),
       acceptRate: Math.round(num(c.ai?.acceptRate, 5, 95, d.ai.acceptRate)),
+      tone: c.ai?.tone === 'picante' ? 'picante' : 'suave',
       ollamaUrl: str(c.ai?.ollamaUrl, 200) || d.ai.ollamaUrl,
       ollamaModel: str(c.ai?.ollamaModel, 100) || d.ai.ollamaModel,
     },

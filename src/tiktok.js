@@ -33,7 +33,10 @@ export function rateLimitInfo(err, seen = new Set()) {
 
 const isOffline = (err) => err?.name === 'UserOfflineError' || /offline|isn't online|not live/i.test(err?.message || '');
 
-export async function connectTikTok({ username, signApiKey, onComment, onStatus = () => {}, onLimit = () => {}, retryMs = 15000 }) {
+// resolveRoomId(user) -> { roomId, live } : en la app de escritorio busca la sala abriendo la página
+// del directo en un navegador invisible (TikTok bloquea cada vez más las consultas directas).
+// roomId: número de sala escrito a mano en Ajustes (último recurso).
+export async function connectTikTok({ username, signApiKey, roomId: manualRoomId, resolveRoomId, onComment, onStatus = () => {}, onLimit = () => {}, retryMs = 15000 }) {
   const stats = { state: 'conectando', user: username, detail: '', comments: 0, viewers: null, likes: 0, joins: 0, attempts: 0, limits: 0, apiKey: Boolean(signApiKey) };
   const status = (patch) => {
     if (stopped) return;
@@ -50,7 +53,12 @@ export async function connectTikTok({ username, signApiKey, onComment, onStatus 
     return { stop() {} };
   }
   const { TikTokLiveConnection, WebcastEvent } = lib;
-  const connection = new TikTokLiveConnection(username, signApiKey ? { signApiKey } : {});
+  // Sin clave de pago, la búsqueda de sala en Euler Stream siempre falla (necesita plan Business): se omite
+  for (const cfg of [lib.RoomIdRouteConfig, lib.IsLiveRouteConfig]) {
+    if (cfg && 'skipFetchRoomIdFromEulerRoute' in cfg) cfg.skipFetchRoomIdFromEulerRoute = !signApiKey;
+  }
+  // En la 2.6 la clave se llama apiKey; las versiones antiguas usaban signApiKey
+  const connection = new TikTokLiveConnection(username, signApiKey ? { apiKey: signApiKey, signApiKey } : {});
   let timer = null;
   const retry = (ms = retryMs) => {
     clearTimeout(timer);
@@ -61,7 +69,25 @@ export async function connectTikTok({ username, signApiKey, onComment, onStatus 
     stats.attempts++; // cada intento de conexión gasta peticiones del límite de Euler Stream
     status({ state: 'conectando', detail: '' });
     try {
-      const state = await connection.connect();
+      let roomId = manualRoomId || null;
+      if (!roomId && resolveRoomId) {
+        status({ state: 'conectando', detail: 'Buscando tu directo en TikTok…' });
+        const found = await resolveRoomId(username).catch((err) => ({ error: err.message }));
+        if (stopped) return;
+        if (found?.roomId && found.live !== false) roomId = found.roomId;
+        else if (found?.live === false) {
+          console.warn(`[tiktok] @${username} no está en directo. Reintento en 60s`);
+          status({ state: 'sin directo', detail: `@${username} no está en directo ahora` });
+          return retry(60000);
+        } else console.warn(`[tiktok] el navegador no encontró la sala (${found?.reason || found?.error || 'sin datos'}); pruebo el método de la librería`);
+      }
+      if (roomId) {
+        // Ya sabemos que está en directo: evita otra consulta a TikTok que también puede estar bloqueada
+        try {
+          connection.options.fetchRoomInfoOnConnect = false;
+        } catch {}
+      }
+      const state = await connection.connect(roomId || undefined);
       console.log(`[tiktok] conectado al directo de @${username} (sala ${state?.roomId ?? '?'})`);
       status({ state: 'conectado', detail: `sala ${state?.roomId ?? '?'}` });
     } catch (err) {
@@ -83,8 +109,14 @@ export async function connectTikTok({ username, signApiKey, onComment, onStatus 
       }
       const msg = err?.message ?? String(err);
       console.warn(`[tiktok] no se pudo conectar a @${username}: ${msg}. Reintento en ${retryMs / 1000}s`);
-      status({ state: 'reintentando', detail: msg });
-      retry();
+      const blocked = /room id|SIGI_STATE|blocked/i.test(msg);
+      status({
+        state: 'reintentando',
+        detail: blocked
+          ? 'TikTok no deja encontrar la sala. ¿Estás en directo? Si lo estás, pulsa «Abrir TikTok» en Ajustes, inicia sesión y espera al siguiente intento.'
+          : msg.split('\n')[0].slice(0, 300),
+      });
+      retry(blocked ? 30000 : retryMs);
     }
   }
   connection.on(WebcastEvent.CHAT, (data) => {

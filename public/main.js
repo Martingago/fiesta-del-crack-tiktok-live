@@ -98,7 +98,7 @@ function speak(audio, text, who = null) {
 }
 
 // ---------- personas ----------
-function addPerson({ id, name }, pos) {
+function addPerson({ id, name, bot }, pos) {
   const p = S.makePerson(id);
   p.id = id;
   p.root.pos = [...pos];
@@ -106,7 +106,8 @@ function addPerson({ id, name }, pos) {
   p.route = [];
   p.label = document.createElement('div');
   p.label.className = 'label';
-  p.label.textContent = name;
+  p.label.textContent = bot ? `🤖 ${name}` : name;
+  if (bot) p.label.classList.add('bot');
   $('labels').append(p.label);
   S.scene.add(p.root);
   people.set(id, p);
@@ -208,7 +209,7 @@ async function turn(e) {
   await walk(p, [S.DESK]);
   p.root.rot[1] = Math.PI * 0.75; // mira al guardia
   // el candidato dice su mensaje con su propia voz; luego responde el guardia (verdict)
-  card('say', e.name, `“${e.comment}”`);
+  card('say', e.bot ? `🤖 ${e.name} · invitado de la casa` : e.name, `“${e.comment}”`);
   await speak(e.audio, e.speech ?? e.comment, p);
 }
 
@@ -302,7 +303,7 @@ const source = new EventSource('/events');
 source.onmessage = ({ data }) => {
   const e = JSON.parse(data);
   if (e.type === 'hello') then(() => reset(e));
-  else if (e.type === 'join') { order.push(e); arrangeQueue(true); }
+  else if (e.type === 'join') { order.splice(e.pos ?? order.length, 0, e); arrangeQueue(true); }
   else if (e.type === 'remove') {
     order = order.filter((q) => q.id !== e.id);
     const p = people.get(e.id);

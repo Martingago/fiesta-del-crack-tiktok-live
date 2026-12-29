@@ -15,6 +15,7 @@ import { createConfigStore, partyTitle, signText } from './config.js';
 import { createAssets, MODELS, VOICES, RECOMMENDED_VOICES } from './assets.js';
 import { createLocalTts } from './tts-local.js';
 import { createLocalLlm } from './llm-local.js';
+import { createBots } from './bots.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.ico': 'image/x-icon', '.svg': 'image/svg+xml' };
@@ -51,7 +52,8 @@ async function startLog(dataDir) {
   process.on('unhandledRejection', (err) => console.error('[promesa sin capturar]', err));
 }
 
-export async function startApp({ dataDir, port = 3000, demo = false, logChat = true } = {}) {
+// resolveRoomId / openTikTok: los pone la app de escritorio (navegador integrado); en modo web no existen
+export async function startApp({ dataDir, port = 3000, demo = false, logChat = true, resolveRoomId = null, openTikTok = null } = {}) {
   await startLog(dataDir);
   const store = createConfigStore(dataDir);
   await store.load();
@@ -141,7 +143,7 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
 
   function applyTikTok(force = false) {
     const c = store.get().tiktok;
-    const key = JSON.stringify([c.user, c.apiKey]);
+    const key = JSON.stringify([c.user, c.apiKey, c.roomId]);
     if (!force && svc.tiktokKey === key) return;
     svc.tiktokKey = key;
     svc.tiktok?.stop();
@@ -153,6 +155,8 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
     connectTikTok({
       username: c.user,
       signApiKey: c.apiKey || undefined,
+      roomId: c.roomId || undefined,
+      resolveRoomId,
       onComment: (msg) => game.addComment(msg),
       onStatus: (st) => emit('tiktok', st),
       onLimit,
@@ -166,6 +170,7 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
     const c = store.get();
     game.capacity = c.capacity;
     game.filter = c.filter;
+    game.bots = c.bots;
     setExtraBlocked(c.extraBlocked);
     applyVoice();
     applyTikTok();
@@ -191,6 +196,10 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
     capacity: store.get().capacity,
     filter: store.get().filter,
   });
+  game.bots = store.get().bots;
+
+  // Invitados de relleno (🤖) cuando hay poca gente en el directo
+  const bots = createBots({ game, getConfig: () => store.get().bots });
 
   // Si se pierde TikTok por el límite de Euler Stream, llega la policía y termina la noche
   let lastLimitLaunch = 0;
@@ -226,6 +235,7 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
       jobs: assets.jobs(),
       setup: setupStatus(),
       dataDir,
+      desktop: Boolean(openTikTok),
     };
   }
 
@@ -255,6 +265,14 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
       return fullConfig();
     },
     '/api/reconnect': () => applyTikTok(true),
+    // Encender o apagar los invitados de relleno desde el panel
+    '/api/bots': async (b) => {
+      await store.save({ bots: { ...store.get().bots, ...(b.enabled !== undefined && { enabled: Boolean(b.enabled) }) } });
+      game.bots = store.get().bots;
+      emit('state', game.snapshot());
+    },
+    // Abre TikTok en una ventana de la app para iniciar sesión si TikTok bloquea la búsqueda del directo
+    '/api/tiktok-open': () => (openTikTok ? (openTikTok(store.get().tiktok.user), true) : false),
     // Volumen de la escena: se aplica al momento y se recuerda
     '/api/volume': async (b) => {
       const audio = { ...store.get().audio };
@@ -382,6 +400,7 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
     setup: setupStatus,
     async close() {
       clearInterval(demoTimer);
+      bots.stop();
       svc.tiktok?.stop();
       await svc.llm?.dispose();
       for (const res of clients) res.end();
