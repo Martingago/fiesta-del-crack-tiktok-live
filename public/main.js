@@ -4,6 +4,7 @@ import { createRecorder } from './rec.js';
 
 const $ = (id) => document.getElementById(id);
 const renderer = createRenderer($('gl'));
+$('stage').style.background = S.ENV_LOOK.sky; // cielo del escenario
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const post = (url, body) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
 
@@ -50,6 +51,16 @@ function beep(freqs, type = 'square', length = 0.16) {
 // Voz del navegador (se usa si el servidor no manda audio). Se elige en voces.html:
 //   http://localhost:3000/?voz=Pablo&velocidad=1.1&tono=0.8
 const params = new URLSearchParams(location.search);
+// Textos de pantalla en el idioma del directo (llegan del servidor con la fiesta); estos son los de arranque
+let T = {
+  call: 'Comenta qué aportas para entrar:', callExample: '“Yo traigo el hielo”', inside: '🎉 {n}/{cap} dentro', night: 'Noche {n}',
+  waiting: '+{n} esperando', houseGuest: 'invitado de la casa', vip: 'VIP', pass: '¡PASA!', out: '¡FUERA!',
+  raidEnd: 'Se acabó la fiesta: {n} invitados a la calle', full: '¡AFORO COMPLETO!', fullInside: '¡{n} invitados dentro! ¡Que empiece la fiesta!',
+  newNight: 'Nueva noche… se abren las puertas', likeTip: '¡dale like!', desmadre: '¡DESMADRE!', isVip: '👑 {name} es VIP',
+  promote: '¡Se adelanta al puesto {n} de la cola!', crown: '¡Corona en la fiesta!',
+};
+const fmt = (text, v = {}) => String(text).replace(/\{(\w+)\}/g, (m, k) => (k in v ? String(v[k]) : m));
+let speechLang = 'es-ES';
 const voiceWanted = (params.get('voz') || '').toLowerCase();
 const voiceRate = Number(params.get('velocidad')) || 1.1;
 const voicePitch = Number(params.get('tono')) || 1;
@@ -57,7 +68,7 @@ let browserVoice = null;
 function pickVoice() {
   const voices = speechSynthesis.getVoices();
   browserVoice = (voiceWanted && voices.find((v) => v.name.toLowerCase().includes(voiceWanted)))
-    || voices.find((v) => v.lang === 'es-ES') || voices.find((v) => v.lang.startsWith('es')) || null;
+    || voices.find((v) => v.lang === speechLang) || voices.find((v) => v.lang.startsWith(speechLang.slice(0, 2))) || null;
 }
 if (window.speechSynthesis) {
   pickVoice();
@@ -66,7 +77,7 @@ if (window.speechSynthesis) {
 
 // Voz de navegador para un candidato: una al azar (fija por persona), distinta del guardia si se puede.
 function candidateVoice(id) {
-  const all = speechSynthesis.getVoices().filter((v) => v.lang.startsWith('es'));
+  const all = speechSynthesis.getVoices().filter((v) => v.lang.startsWith(speechLang.slice(0, 2)));
   const others = all.filter((v) => v !== browserVoice);
   const list = others.length ? others : all;
   const r = (k) => ((id * 9301 + k * 49297) % 233280) / 233280; // pseudoaleatorio por persona
@@ -104,7 +115,7 @@ function speak(audio, text, who = null) {
       speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(text);
       const c = who ? candidateVoice(who.id) : { voice: browserVoice, pitch: voicePitch, rate: voiceRate };
-      u.lang = c.voice?.lang || 'es-ES';
+      u.lang = c.voice?.lang || speechLang;
       if (c.voice) u.voice = c.voice;
       u.rate = c.rate * pace; u.pitch = c.pitch;
       u.volume = vol.muted ? 0 : vol.voice;
@@ -128,7 +139,7 @@ function addPerson({ id, name, bot, vip }, pos) {
   p.route = [];
   p.label = document.createElement('div');
   p.label.className = 'label';
-  p.label.textContent = bot ? `🤖 ${name}` : name;
+  p.label.textContent = name;
   if (bot) p.label.classList.add('bot');
   $('labels').append(p.label);
   S.scene.add(p.root);
@@ -145,7 +156,7 @@ let labelTimer = 0, labelTurn = 0; // turnos de nombres (ver updateFloorLabels)
 // Si el aforo es mayor de 100, el que lleva más tiempo dentro se va a la mansión y deja su sitio.
 const nameOf = ({ name, bot, vip }) => {
   const short = Array.from(name).length > 12 ? `${Array.from(name).slice(0, 11).join('')}…` : name;
-  return bot ? `🤖 ${short}` : vip ? `👑 ${short}` : short;
+  return vip && !bot ? `👑 ${short}` : short;
 };
 
 // Quien regala: corona en la cabeza y nombre dorado (en la pista, siempre visible)
@@ -336,7 +347,7 @@ function arrangeQueue(entering) {
     walk(p, [spot], 3);
   });
   const extra = order.length - S.QUEUE_SPOTS.length;
-  $('waiting').textContent = extra > 0 ? `+${extra} esperando` : '';
+  $('waiting').textContent = extra > 0 ? fmt(T.waiting, { n: extra }) : '';
 }
 
 // ---------- HUD ----------
@@ -345,9 +356,9 @@ let lastSaved = 0;
 function stats({ saved, rejected, round: r }) {
   if (r) round = r;
   if (saved !== undefined) lastSaved = saved;
-  if (saved !== undefined) $('saved').textContent = `🎉 ${saved}/${capacity} dentro`;
+  if (saved !== undefined) $('saved').textContent = fmt(T.inside, { n: saved, cap: capacity });
   if (rejected !== undefined) $('rejected').textContent = `🚫 ${rejected}`;
-  if (round !== undefined) $('round').textContent = `Noche ${round}`;
+  if (round !== undefined) $('round').textContent = fmt(T.night, { n: round });
 }
 function card(id, title, text, cls) {
   const el = $(id);
@@ -368,7 +379,8 @@ async function turn(e) {
   await walk(p, [S.DESK]);
   p.root.rot[1] = Math.PI * 0.75; // mira al guardia
   // el candidato dice su mensaje con su propia voz; luego responde el guardia (verdict)
-  card('say', e.bot ? `🤖 ${e.name} · invitado de la casa` : e.vip || p.vip ? `👑 ${e.name} · VIP` : e.name, `“${e.comment}”`);
+  // los invitados de relleno no llevan icono, pero su tarjeta dice que son de la casa
+  card('say', e.bot ? `${e.name} · ${T.houseGuest}` : e.vip || p.vip ? `👑 ${e.name} · ${T.vip}` : e.name, `“${e.comment}”`);
   await speak(e.audio, e.speech ?? e.comment, p);
 }
 
@@ -376,7 +388,7 @@ async function verdict(e) {
   const p = people.get(e.id);
   S.setLamp(e.accept ? 'ok' : 'no');
   S.guardState.gesture = e.accept ? 'accept' : 'reject';
-  card('verdict', e.accept ? '¡PASA!' : '¡FUERA!', e.reason, e.accept ? 'ok' : 'no');
+  card('verdict', e.accept ? T.pass : T.out, e.reason, e.accept ? 'ok' : 'no');
   beep(e.accept ? [523, 659, 784, 1047] : [220, 160], e.accept ? 'triangle' : 'sawtooth', e.accept ? 0.12 : 0.3);
   stats(e);
   if (p) {
@@ -416,18 +428,18 @@ async function launch(e) {
     $('big').textContent = e.reason;
     emptyFloor(true);
     for (let i = 0; i < 6; i++) { beep([960, 720], 'sawtooth', 0.35); await sleep(700); }
-    $('big').textContent = `Se acabó la fiesta: ${e.saved} invitados a la calle`;
+    $('big').textContent = fmt(T.raidEnd, { n: e.saved });
     await sleep(2500);
     S.setPolice(false);
     $('police').classList.remove('on');
   } else {
     $('big').className = '';
-    $('big').textContent = '¡AFORO COMPLETO!';
+    $('big').textContent = T.full;
     S.setFinale(true);
     beep([523, 659, 784, 1047, 784, 1047], 'triangle', 0.15);
     await sleep(2500);
     $('big').className = 'small';
-    $('big').textContent = `¡${e.saved} invitados dentro! ¡Que empiece la fiesta!`;
+    $('big').textContent = fmt(T.fullInside, { n: e.saved });
     await sleep(4500);
     emptyFloor(false);
     await sleep(2500);
@@ -436,10 +448,30 @@ async function launch(e) {
   // con el final grabado, el servidor monta el resumen de la noche
   if (recording) rec.stop().then(() => post('/api/resumen', { round: e.round }));
   $('big').className = 'small';
-  $('big').textContent = 'Nueva noche… se abren las puertas';
+  $('big').textContent = T.newNight;
   await sleep(2000);
   $('big').textContent = '';
   post('/api/ack', { key: 'launch' });
+}
+
+// Cambia los textos fijos de la pantalla al idioma del directo
+function applyLanguage(p) {
+  T = { ...T, ...p.ui };
+  document.documentElement.lang = p.lang || 'es';
+  if (p.speech && p.speech !== speechLang) {
+    speechLang = p.speech;
+    if (window.speechSynthesis) pickVoice();
+  }
+  const call = $('call');
+  call.textContent = `${T.call} `;
+  const b = document.createElement('b');
+  b.textContent = T.callExample;
+  call.append(b);
+  $('ai').textContent = T.footer;
+  if ($('start')) $('start').textContent = T.start;
+  $('hypeFlash').textContent = T.desmadre;
+  $('thermo').querySelector('.tip').textContent = hype.active ? T.desmadre : T.likeTip;
+  stats({ saved: lastSaved, round });
 }
 
 // Encoge un texto (tamaño base en cqw) para que no ocupe más de `share` del ancho de la pantalla
@@ -452,6 +484,9 @@ function fitText(el, base, share) {
 
 function setParty(p) {
   if (!p) return;
+  // si se cambia el escenario en Ajustes, la pantalla se recarga para montarlo (la pista se recupera sola)
+  if (p.env && p.env !== S.ENV_ID && !new URLSearchParams(location.search).has('entorno')) location.reload();
+  if (p.ui) applyLanguage(p);
   recordWanted = p.record !== false;
   maybeInitRec();
   setVolume(p.audio);
@@ -502,7 +537,7 @@ function startDesmadre() {
   hype.active = true;
   pace = hype.speed;
   $('thermo').classList.add('full');
-  $('thermo').querySelector('.tip').textContent = '¡DESMADRE!';
+  $('thermo').querySelector('.tip').textContent = T.desmadre;
   S.setHype(true);
   S.setFinale(true);
   const flash = $('hypeFlash');
@@ -524,7 +559,7 @@ function stopDesmadre() {
   hype.active = false;
   pace = 1;
   $('thermo').classList.remove('full');
-  $('thermo').querySelector('.tip').textContent = '¡dale like!';
+  $('thermo').querySelector('.tip').textContent = T.likeTip;
   S.setHype(false);
   $('world').className = '';
   confetti.on = false;
@@ -573,7 +608,7 @@ function onVip(e) {
       arrangeQueue();
     }
   }
-  card('gift', `👑 ${e.name} es VIP`, e.promote ? `¡Se adelanta al puesto ${e.promote.pos + 1} de la cola!` : '¡Corona en la fiesta!');
+  card('gift', fmt(T.isVip, { name: e.name }), e.promote ? fmt(T.promote, { n: e.promote.pos + 1 }) : T.crown);
   beep([784, 988, 1175, 1568], 'triangle', 0.1);
   if (rec.busy) rec.mark({ vip: true });
   else if (rec.start({ kind: 'vip', round })) setTimeout(() => rec.kind === 'vip' && rec.stop(), 5000);

@@ -24,15 +24,36 @@ export const MODELS = {
 };
 
 const SHERPA = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models';
+// Voces Piper convertidas por sherpa-onnx. speakers: hablantes dentro del mismo modelo (names: cómo se llaman en Ajustes)
 export const VOICES = [
-  { id: 'es_ES-davefx-medium', name: 'David (España)', speakers: 1, size: '60 MB' },
-  { id: 'es_ES-sharvard-medium', name: 'Sharvard (España, hombre y mujer)', speakers: 2, size: '75 MB' },
-  { id: 'es_MX-ald-medium', name: 'Ald (México)', speakers: 1, size: '60 MB' },
-  { id: 'es_MX-claude-high', name: 'Claude (México)', speakers: 1, size: '65 MB' },
-  { id: 'es_ES-carlfm-x_low', name: 'Carlos (España, más robótica)', speakers: 1, size: '25 MB' },
+  { id: 'es_ES-davefx-medium', lang: 'es', name: 'David (España)', speakers: 1, size: '60 MB' },
+  { id: 'es_ES-sharvard-medium', lang: 'es', name: 'Sharvard (España, hombre y mujer)', speakers: 2, names: ['Hombre', 'Mujer'], size: '75 MB' },
+  { id: 'es_MX-ald-medium', lang: 'es', name: 'Ald (México)', speakers: 1, size: '60 MB' },
+  { id: 'es_MX-claude-high', lang: 'es', name: 'Claude (México)', speakers: 1, size: '65 MB' },
+  { id: 'es_ES-carlfm-x_low', lang: 'es', name: 'Carlos (España, más robótica)', speakers: 1, size: '25 MB' },
+  { id: 'en_US-ryan-medium', lang: 'en', name: 'Ryan (EE. UU., hombre)', speakers: 1, size: '65 MB' },
+  { id: 'en_US-lessac-medium', lang: 'en', name: 'Lessac (EE. UU., mujer)', speakers: 1, size: '65 MB' },
+  { id: 'en_GB-alan-medium', lang: 'en', name: 'Alan (Reino Unido, hombre)', speakers: 1, size: '65 MB' },
+  { id: 'en_US-ljspeech-medium', lang: 'en', name: 'LJ (EE. UU., mujer)', speakers: 1, size: '65 MB' },
+  { id: 'en_US-norman-medium', lang: 'en', name: 'Norman (EE. UU., hombre)', speakers: 1, size: '65 MB' },
+  { id: 'fr_FR-upmc-medium', lang: 'fr', name: 'UPMC (Francia, mujer y hombre)', speakers: 2, names: ['Mujer (Jessica)', 'Hombre (Pierre)'], size: '80 MB' },
+  { id: 'fr_FR-siwis-medium', lang: 'fr', name: 'Siwis (Francia, mujer)', speakers: 1, size: '65 MB' },
+  { id: 'de_DE-thorsten-medium', lang: 'de', name: 'Thorsten (Alemania, hombre)', speakers: 1, size: '65 MB' },
+  { id: 'de_DE-thorsten_emotional-medium', lang: 'de', name: 'Thorsten emociones (8 estados de ánimo)', speakers: 8,
+    names: ['Divertido', 'Enfadado', 'Asqueado', 'Achispado', 'Neutro', 'Dormido', 'Sorprendido', 'Susurro'], size: '80 MB' },
+  { id: 'de_DE-kerstin-low', lang: 'de', name: 'Kerstin (Alemania, mujer)', speakers: 1, size: '30 MB' },
+  { id: 'de_DE-karlsson-low', lang: 'de', name: 'Karlsson (Alemania, hombre)', speakers: 1, size: '30 MB' },
+  { id: 'de_DE-ramona-low', lang: 'de', name: 'Ramona (Alemania, mujer)', speakers: 1, size: '30 MB' },
 ].map((v) => ({ ...v, url: `${SHERPA}/vits-piper-${v.id}.tar.bz2` }));
 
-export const RECOMMENDED_VOICES = ['es_ES-davefx-medium', 'es_ES-sharvard-medium', 'es_MX-ald-medium', 'es_MX-claude-high'];
+// Lo que descarga el botón «Descargar todo lo recomendado» para cada idioma
+export const RECOMMENDED = {
+  es: ['es_ES-davefx-medium', 'es_ES-sharvard-medium', 'es_MX-ald-medium', 'es_MX-claude-high'],
+  en: ['en_US-ryan-medium', 'en_US-lessac-medium', 'en_GB-alan-medium', 'en_US-ljspeech-medium'],
+  fr: ['fr_FR-upmc-medium', 'fr_FR-siwis-medium'],
+  de: ['de_DE-thorsten-medium', 'de_DE-thorsten_emotional-medium', 'de_DE-kerstin-low', 'de_DE-karlsson-low'],
+};
+export const RECOMMENDED_VOICES = RECOMMENDED.es;
 
 export function createAssets({ dataDir, onProgress = () => {} }) {
   const modelsDir = path.join(dataDir, 'models');
@@ -106,8 +127,9 @@ export function createAssets({ dataDir, onProgress = () => {} }) {
       }
     },
 
-    installedVoices() {
-      return VOICES.filter((v) => {
+    // Voces descargadas (de un idioma, si se indica)
+    installedVoices(lang = null) {
+      return VOICES.filter((v) => (!lang || v.lang === lang)).filter((v) => {
         try {
           return isVoiceInstalled(voicesDir, v.id);
         } catch {

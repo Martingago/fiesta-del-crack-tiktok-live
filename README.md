@@ -45,7 +45,9 @@ npm run dist         # crea dist\LaFiestaDelCrack-Setup-1.0.0.exe
 - **Otro modelo:** «Otro modelo» acepta una dirección de Hugging Face (`hf:usuario/repositorio:Q4_K_M`) o un archivo `.gguf` de tu PC.
 - **Voces externas:** Piper o Kokoro en servidor propio (motor «Servidor Piper externo» o «Kokoro / compatible OpenAI»).
 - **Límite de Euler Stream:** la conexión con TikTok la firma un servicio externo con límite gratuito por conexión a internet. Si se alcanza, el juego espera a que se libere y llega la policía a cerrar la fiesta (desactivable). Con una clave gratuita de eulerstream.com el límite va por tu cuenta.
-- **Prompt del portero:** en `src/judge.js` (`buildSystemPrompt`).
+- **Idiomas:** español, inglés, francés y alemán (Ajustes › Idioma del directo). Cambia la pantalla, el portero, las voces (cada idioma tiene las suyas), los invitados de relleno y el vídeo resumen. Los ajustes y el panel siguen en español.
+- **Escenarios:** mansión, playa, montaña nevada, desierto y rave underground (Ajustes › Escenario de la fiesta, con vista previa). Cada uno tiene sus elementos locos y el portero sabe dónde está. Para verlos sin cambiar el ajuste: `http://localhost:3000/?entorno=playa&pista=40`.
+- **Lo que dice el portero:** se edita en la app (Panel › ✏️ Portero, o menú Ventanas). Cada idioma tiene sus textos: personalidad, tono suave, tono picante y escenario. Tus versiones se guardan en la carpeta de datos (`prompts/<idioma>/`) y «Restaurar el original» las borra. El formato de respuesta y los límites para TikTok los añade siempre la app y no se pueden quitar.
 
 ## Estructura
 
@@ -57,7 +59,10 @@ npm run dist         # crea dist\LaFiestaDelCrack-Setup-1.0.0.exe
 | `src/assets.js` | Catálogo y descarga de IA y voces |
 | `src/llm-local.js`, `src/tts-local.js` | IA y voz integradas |
 | `src/game.js`, `src/judge.js`, `src/tiktok.js`, `src/moderation.js` | Juego, portero, chat y filtros |
-| `public/` | Escena 3D (`index.html`, `scene.js`, `main.js`), `control.html`, `ajustes.html` |
+| `src/lang/` | Un archivo por idioma: textos de pantalla, excusas de relleno, frases de reserva, filtro y vídeo resumen |
+| `src/prompts/<idioma>/` | Textos originales del portero (los que se editan en la app), con un texto por escenario |
+| `public/envs/` | Un archivo por escenario: decorado y animaciones propias, sobre los mismos puntos de la cola, la puerta y la pista |
+| `public/` | Escena 3D (`index.html`, `scene.js`, `main.js`), `control.html`, `ajustes.html`, `portero.html` |
 
 ## Licencia y créditos
 
