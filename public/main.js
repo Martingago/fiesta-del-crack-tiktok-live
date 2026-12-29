@@ -13,13 +13,27 @@ let now = 0;
 
 // ---------- sonido y voz ----------
 let audioCtx;
+// Volúmenes (0-1), controlados desde el panel del presentador
+const vol = { voice: 1, fx: 0.6, muted: false };
+let currentAudio = null;
+function setVolume(a) {
+  if (!a) return;
+  vol.voice = (a.voice ?? 100) / 100;
+  vol.fx = (a.fx ?? 60) / 100;
+  vol.muted = Boolean(a.muted);
+  if (currentAudio) currentAudio.volume = vol.muted ? 0 : vol.voice;
+  if (vol.muted && window.speechSynthesis) speechSynthesis.cancel();
+}
+window.__fiesta = { vol }; // para pruebas
+
 function beep(freqs, type = 'square', length = 0.16) {
-  if (!audioCtx) return;
+  if (!audioCtx || vol.muted || vol.fx <= 0) return;
+  const peak = 0.08 * vol.fx * 2; // 60 % = volumen original
   freqs.forEach((f, i) => {
     const o = audioCtx.createOscillator(), g = audioCtx.createGain();
     const at = audioCtx.currentTime + i * length;
     o.type = type; o.frequency.value = f;
-    g.gain.setValueAtTime(0.08, at); g.gain.exponentialRampToValueAtTime(0.001, at + length);
+    g.gain.setValueAtTime(Math.max(peak, 0.0002), at); g.gain.exponentialRampToValueAtTime(0.0001, at + length);
     o.connect(g).connect(audioCtx.destination);
     o.start(at); o.stop(at + length);
   });
@@ -61,7 +75,9 @@ function speak(audio, text, who = null) {
     if (!audioCtx) return; // sin clic todavía: se espera el tiempo de lectura
     if (audio) {
       const a = new Audio(audio);
-      a.onended = a.onerror = end;
+      a.volume = vol.muted ? 0 : vol.voice;
+      currentAudio = a;
+      a.onended = a.onerror = () => { if (currentAudio === a) currentAudio = null; end(); };
       a.play().catch(() => {});
     } else if (window.speechSynthesis) {
       speechSynthesis.cancel();
@@ -70,6 +86,7 @@ function speak(audio, text, who = null) {
       u.lang = c.voice?.lang || 'es-ES';
       if (c.voice) u.voice = c.voice;
       u.rate = c.rate; u.pitch = c.pitch;
+      u.volume = vol.muted ? 0 : vol.voice;
       u.onend = u.onerror = end;
       speechSynthesis.speak(u);
     }
@@ -192,7 +209,7 @@ async function turn(e) {
   p.root.rot[1] = Math.PI * 0.75; // mira al guardia
   // el candidato dice su mensaje con su propia voz; luego responde el guardia (verdict)
   card('say', e.name, `“${e.comment}”`);
-  await speak(e.audio, e.comment, p);
+  await speak(e.audio, e.speech ?? e.comment, p);
 }
 
 async function verdict(e) {
@@ -207,7 +224,7 @@ async function verdict(e) {
     p.sad = !e.accept;
     S.burst([S.DESK[0], 2.6, S.DESK[2]], e.accept ? 0x55ff99 : 0xff4444, 22, { speed: 1.6, size: 0.14 });
   }
-  await Promise.all([speak(e.audio, e.reason), sleep(1800)]);
+  await Promise.all([speak(e.audio, e.speech ?? e.reason), sleep(1800)]);
   S.guardState.gesture = null;
   card('say', null);
   card('verdict', null);
@@ -262,6 +279,7 @@ async function launch(e) {
 
 function setParty(p) {
   if (!p) return;
+  setVolume(p.audio);
   $('title').textContent = `🎂 ${p.title}`;
   $('sign').textContent = p.sign;
   document.title = p.title;
@@ -295,6 +313,7 @@ source.onmessage = ({ data }) => {
   else if (e.type === 'launch') then(() => launch(e));
   else if (e.type === 'state') then(() => { if (e.capacity) capacity = e.capacity; stats(e); });
   else if (e.type === 'config') { setParty(e); stats({ saved: lastSaved }); }
+  else if (e.type === 'volume') setVolume(e);
 };
 
 $('start').onclick = () => {

@@ -33,3 +33,27 @@ const PITCH = /\b(yo|soy|puedo|podria|se|tengo|quiero|llevo|traigo|aporto|pongo|
 export function looksLikePitch(text) {
   return PITCH.test(normalize(text));
 }
+
+// Texto para leer en voz alta: sin emojis, dibujos con símbolos (ASCII art), emoticonos,
+// enlaces ni letras repetidas. En pantalla se sigue mostrando el comentario original.
+const EMOTICONS = /(^|\s)(?:[:;=8xX][-'^o]?[)(\]\[dDpPvV/\\|*3oO0]+|<\/?3+|[)(]+[:;=]|\^+_*\^+|-_+-|[oO0]_[oO0]|[tT]_[tT]|7[wu]7|[uú]n[uú]|[eé]w[eé]|uwu|owo|xd+)(?=\s|$)/giu;
+
+export function speechText(text) {
+  let t = String(text ?? '').normalize('NFKC'); // letras "decoradas" (𝓱𝓸𝓵𝓪, ｈｏｌａ) -> normales
+  t = t.replace(/https?:\/\/\S+|www\.\S+/gi, ' ');
+  t = t.replace(/(^|\s)[@#](?=\p{L})/gu, '$1'); // "@amigo" -> "amigo", "#fiesta" -> "fiesta"
+  t = t.replace(/[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u200d\ufe0e\ufe0f\u20e3\u{E0020}-\u{E007F}]/gu, ' ');
+  // Dibujo de cajas, bloques, braille, formas geométricas, flechas y símbolos varios (típicos del ASCII art)
+  t = t.replace(/[\u2190-\u21ff\u2300-\u23ff\u2460-\u27bf\u2800-\u28ff\u2900-\u2bff\u3000-\u303f\uff61-\uff9f]/gu, ' ');
+  // Letras de otros alfabetos que se usan para dibujar caritas: (ツ), ಠ_ಠ, ʘ‿ʘ, ᴥ, ๏
+  t = t.replace(/[\p{Script=Katakana}\p{Script=Hiragana}\p{Script=Kannada}\p{Script=Thai}\u0250-\u02ff\u0300-\u036f\u1d00-\u1dbf]/gu, ' ');
+  t = t.replace(EMOTICONS, ' ');
+  t = t.replace(/([!?¡¿.,])\1+/g, '$1'); // "!!!!" -> "!"
+  t = t.replace(/[^\p{L}\p{N}\s]{3,}/gu, ' '); // restos de dibujos: "¯\_(ツ)_/¯", "-=-=-", "***"
+  t = t.replace(/[^\p{L}\p{N}\s.,;:¡!¿?'"()%€$@&+\-]/gu, ' '); // símbolos sueltos raros
+  t = t.replace(/(^|\s)[^\p{L}\p{N}\s]+(?=\s|$)/gu, ' '); // restos sueltos: "( ) (", "-", "°"
+  t = t.replace(/(\p{L})\1{2,}/gu, '$1$1'); // "holaaaaa" -> "holaa"
+  t = t.replace(/(\p{L}{2,3})\1{3,}/giu, '$1$1$1'); // "jajajajajaja" -> "jajaja"
+  t = t.replace(/\s+([.,;:!?])/g, '$1').replace(/\s+/g, ' ').trim();
+  return /[\p{L}\p{N}]/u.test(t) ? t : '';
+}

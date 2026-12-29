@@ -75,7 +75,7 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
 
   const party = () => {
     const c = store.get();
-    return { host: c.host, title: partyTitle(c.host), sign: signText(c.host), capacity: c.capacity };
+    return { host: c.host, title: partyTitle(c.host), sign: signText(c.host), capacity: c.capacity, audio: c.audio };
   };
 
   // ---------- servicios (se rehacen cuando cambian los ajustes) ----------
@@ -255,6 +255,15 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
       return fullConfig();
     },
     '/api/reconnect': () => applyTikTok(true),
+    // Volumen de la escena: se aplica al momento y se recuerda
+    '/api/volume': async (b) => {
+      const audio = { ...store.get().audio };
+      for (const k of ['voice', 'fx']) if (b[k] !== undefined) audio[k] = Number(b[k]);
+      if (b.muted !== undefined) audio.muted = Boolean(b.muted);
+      await store.save({ audio });
+      emit('volume', store.get().audio);
+      return store.get().audio;
+    },
     '/api/download': (b) => {
       if (b.kind === 'model') {
         const c = store.get();

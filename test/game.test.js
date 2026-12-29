@@ -224,3 +224,47 @@ test('juez con IA integrada: usa el prompt con el anfitrión configurado', async
   assert.match(seen, /cumpleaños de Marta/);
   assert.match(seen, /3 de cada 10/);
 });
+
+test('voz: limpia emojis, dibujos y repeticiones antes de leer', async () => {
+  const { speechText } = await import('../src/moderation.js');
+  const cases = [
+    ['Traigo croquetas 🥘🔥🔥 jajajajajaja', 'Traigo croquetas jajaja'],
+    ['holaaaaaa!!!! 😍😍', 'holaa!'],
+    ['soy el DJ ¯\\_(ツ)_/¯', 'soy el DJ'],
+    ['(╯°□°)╯︵ ┻━┻ traigo mesas', 'traigo mesas'],
+    ['𝓽𝓻𝓪𝓲𝓰𝓸 𝓱𝓲𝓮𝓵𝓸 ✨', 'traigo hielo'],
+    ['pongo música :) xD <3', 'pongo música'],
+    ['mira www.spam.com y https://x.y/z', 'mira y'],
+    ['👨‍👩‍👧‍👦🇪🇸', ''],
+    ['⣿⣿⣿⡿⠿⠛ ████', ''],
+    ['Soy médico, ¿vale? 100% fiable', 'Soy médico, ¿vale? 100% fiable'],
+    ['ಠ_ಠ traigo hielo ʕ•ᴥ•ʔ', 'traigo hielo'],
+    ['Pingüino, ñandú y canción', 'Pingüino, ñandú y canción'],
+    ['traigo pizza :v 7w7 unu', 'traigo pizza'],
+    ['@amigo ven a la #fiesta', 'amigo ven a la fiesta'],
+  ];
+  for (const [input, expected] of cases) assert.equal(speechText(input), expected, input);
+});
+
+test('comentarios de solo emojis no entran; los demás se leen limpios', async () => {
+  const events = [];
+  const spoken = [];
+  const game = new Game({
+    judge: async () => ({ acepta: true, motivo: 'Pasa 😂🔥', ofensivo: false }),
+    speak: async (text) => { spoken.push(text); return null; },
+    emit: (type, data) => { events.push({ type, ...data }); if (type === 'verdict') setImmediate(() => game.ack(`turn:${data.id}`)); },
+  });
+  game.filter = 'todo';
+  assert.equal(game.addComment({ userId: 'a', name: 'A', comment: '🔥🔥🔥🔥' }), false);
+  game.addComment({ userId: 'b', name: 'B', comment: 'traigo hielo 🧊🧊' });
+  await tick();
+  assert.deepEqual(spoken, ['traigo hielo', 'Pasa']);
+  assert.equal(events.find((e) => e.type === 'turn').comment, 'traigo hielo 🧊🧊'); // en pantalla, original
+});
+
+test('volumen: se valida y se guarda', async () => {
+  const { sanitize, merge, DEFAULTS } = await import('../src/config.js');
+  const c = sanitize(merge(DEFAULTS, { audio: { voice: 150, fx: -5, muted: 'si' } }));
+  assert.deepEqual(c.audio, { voice: 100, fx: 0, muted: false });
+  assert.deepEqual(sanitize(merge(DEFAULTS, { audio: { voice: 35, muted: true } })).audio, { voice: 35, fx: 60, muted: true });
+});

@@ -10,6 +10,7 @@ export const DEFAULTS = {
   launchOnLimit: true,       // si se pierde TikTok por el límite, llega la policía
   extraBlocked: '',          // palabras extra separadas por comas
   tiktok: { user: '', apiKey: '' },
+  audio: { voice: 100, fx: 60, muted: false }, // volúmenes en % (se cambian desde el panel)
   ai: {
     engine: 'integrada',     // integrada | ollama
     model: 'recomendado',    // clave del catálogo o "personalizado"
@@ -55,6 +56,11 @@ export function sanitize(c) {
     filter: c.filter === 'frases' ? 'frases' : 'todo',
     launchOnLimit: c.launchOnLimit !== false,
     extraBlocked: str(c.extraBlocked, 2000),
+    audio: {
+      voice: Math.round(num(c.audio?.voice, 0, 100, d.audio.voice)),
+      fx: Math.round(num(c.audio?.fx, 0, 100, d.audio.fx)),
+      muted: c.audio?.muted === true,
+    },
     tiktok: { user: str(c.tiktok?.user, 60).replace(/^@/, '').replace(/^https?:\/\/(www\.)?tiktok\.com\/@?/i, '').replace(/\/.*$/, ''), apiKey: str(c.tiktok?.apiKey, 200) },
     ai: {
       engine: c.ai?.engine === 'ollama' ? 'ollama' : 'integrada',

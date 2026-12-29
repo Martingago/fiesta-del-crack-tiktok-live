@@ -23,6 +23,11 @@
   .btnlink { background: #3a3358; color: #fff; padding: 9px 14px; border-radius: 8px; text-decoration: none; }
   #setupBanner { background: #3a1a4a; border: 1px solid #ff2bd6; border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
   #setupBanner[hidden] { display: none; }
+  #vol { background: #221d35; border-radius: 10px; padding: 10px 12px; margin: 12px 0; display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
+  #vol label { display: flex; align-items: center; gap: 8px; }
+  #vol input[type=range] { width: 140px; padding: 0; accent-color: #ff2bd6; }
+  #vol span { min-width: 40px; }
+  #mute.on { background: #b3373d; }
 </style>
 </head>
 <body>
@@ -33,6 +38,12 @@
 <button id="launch">Aforo completo ya</button>
 <button id="filter">Filtro: propuestas</button>
 <button id="simLimit" title="Prueba lo que pasa cuando se alcanza el límite de Euler Stream: llega la policía">Simular límite (policía)</button>
+<div id="vol">
+  <b>🔊 Volumen</b>
+  <label>Voces <input type="range" id="volVoice" min="0" max="100" step="5"> <span id="volVoiceV"></span></label>
+  <label>Efectos <input type="range" id="volFx" min="0" max="100" step="5"> <span id="volFxV"></span></label>
+  <button id="mute">🔇 Silenciar</button>
+</div>
 <div id="tt">TikTok: <b id="ttState">—</b> <span id="ttInfo"></span></div>
 <div id="now"></div>
 <button class="ok" data-accept="1">✅ Entra</button>
@@ -65,6 +76,27 @@ function draw() {
     return li;
   }));
 }
+// ---------- volumen ----------
+let volTimer = null;
+function drawVolume(a) {
+  if (!a) return;
+  if (document.activeElement !== $('#volVoice')) $('#volVoice').value = a.voice;
+  if (document.activeElement !== $('#volFx')) $('#volFx').value = a.fx;
+  $('#volVoiceV').textContent = `${$('#volVoice').value}%`;
+  $('#volFxV').textContent = `${$('#volFx').value}%`;
+  $('#mute').textContent = a.muted ? '🔊 Activar sonido' : '🔇 Silenciar';
+  $('#mute').classList.toggle('on', a.muted);
+  $('#mute').dataset.muted = a.muted ? '1' : '';
+}
+for (const id of ['volVoice', 'volFx']) {
+  $(`#${id}`).oninput = () => {
+    $(`#${id}V`).textContent = `${$(`#${id}`).value}%`;
+    clearTimeout(volTimer);
+    volTimer = setTimeout(() => post('/api/volume', { voice: Number($('#volVoice').value), fx: Number($('#volFx').value) }), 120);
+  };
+}
+$('#mute').onclick = () => post('/api/volume', { muted: !$('#mute').dataset.muted });
+
 const STATES = { conectado: 'conectado', conectando: 'conectando…', reintentando: 'reintentando', terminado: 'directo terminado', error: 'error', limite: 'LÍMITE ALCANZADO', 'sin directo': 'no está en directo', apagado: 'sin configurar (TIKTOK_USER vacío)' };
 function drawTikTok(t) {
   if (!t) return;
@@ -110,10 +142,11 @@ new EventSource('/events').onmessage = ({ data }) => {
   if (e.type === 'tiktok') return drawTikTok(e);
   if (e.type === 'hello') {
     drawTikTok(e.tiktok);
-    if (e.party) { $('#ptitle').textContent = `Panel · ${e.party.title}`; document.title = `Panel · ${e.party.title}`; }
+    if (e.party) { drawVolume(e.party.audio); $('#ptitle').textContent = `Panel · ${e.party.title}`; document.title = `Panel · ${e.party.title}`; }
     $('#setupBanner').hidden = !e.setup || (e.setup.aiReady && e.setup.voicesReady && e.setup.tiktokReady);
   }
-  if (e.type === 'config') { $('#ptitle').textContent = `Panel · ${e.title}`; document.title = `Panel · ${e.title}`; return; }
+  if (e.type === 'volume') return drawVolume(e);
+  if (e.type === 'config') { drawVolume(e.audio); $('#ptitle').textContent = `Panel · ${e.title}`; document.title = `Panel · ${e.title}`; return; }
   if (e.type === 'ai' || e.type === 'download') return;
   if (e.type === 'hello' || e.type === 'state') state = e;
   if (e.type === 'join') state.queue.push(e);

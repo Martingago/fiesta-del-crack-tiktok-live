@@ -1,4 +1,4 @@
-import { clean, isBlocked, looksLikePitch } from './moderation.js';
+import { clean, isBlocked, looksLikePitch, speechText } from './moderation.js';
 
 export class Game {
   constructor({ judge, speak, emit, pickVoice = async () => null, capacity = 100, filter = 'frases', maxQueue = 60, ackTimeoutMs = 30000 }) {
@@ -41,6 +41,7 @@ export class Game {
     };
     if (!userId) return log(false, 'sin usuario');
     if (text.length < 4) return log(false, text ? 'demasiado corto' : 'vacío');
+    if (!speechText(text)) return log(false, 'solo emojis o símbolos');
     if (isBlocked(text)) return log(false, 'palabra bloqueada');
     if (this.filter === 'frases' && !looksLikePitch(text)) return log(false, 'no es una propuesta');
     if (this.seen.has(userId)) return log(false, 'ya participó en este vuelo');
@@ -113,11 +114,14 @@ export class Game {
       const [verdict, voice] = await Promise.all([this.judge(person), this.pickVoice()]);
       if (verdict.ofensivo) return { verdict };
       // Dos papeles: el candidato dice su mensaje con su voz y el guardia responde con la suya.
+      // Se lee la versión limpia (sin emojis ni dibujos); en pantalla sale el texto original.
+      const commentSpeech = speechText(person.comment);
+      const verdictSpeech = speechText(verdict.motivo) || (verdict.acepta ? 'Pasa.' : 'Fuera.');
       const [commentAudio, verdictAudio] = await Promise.all([
-        this.speak(person.comment, voice || undefined),
-        this.speak(verdict.motivo),
+        this.speak(commentSpeech, voice || undefined),
+        this.speak(verdictSpeech),
       ]);
-      return { verdict, commentAudio, verdictAudio };
+      return { verdict, commentAudio, verdictAudio, commentSpeech, verdictSpeech };
     })();
     return person.prepared;
   }
@@ -130,24 +134,26 @@ export class Game {
     try {
       const person = this.queue.shift();
       this.current = person;
-      const { verdict, commentAudio, verdictAudio } = await this.prepare(person);
+      const { verdict, commentAudio, verdictAudio, commentSpeech, verdictSpeech } = await this.prepare(person);
       if (this.queue[0]) this.prepare(this.queue[0]).catch(() => {});
       if (verdict.ofensivo) {
         this.emit('remove', { id: person.id });
         this.emit('incoming', { at: Date.now(), name: person.name, comment: person.comment, accepted: false, reason: 'la IA lo marcó como ofensivo' });
         return;
       }
-      this.emit('turn', { id: person.id, name: person.name, comment: person.comment, audio: commentAudio });
+      this.emit('turn', { id: person.id, name: person.name, comment: person.comment, speech: commentSpeech, audio: commentAudio });
 
       let accept = verdict.acepta;
       let reason = verdict.motivo;
+      let speech = verdictSpeech;
       let audio = verdictAudio;
       if (this.manual) {
         this.emit('suggestion', { id: person.id, accept, reason });
         const choice = await this.wait('decision');
         if (choice !== null && choice !== accept) {
           accept = choice;
-          reason = accept ? 'Orden del capitán: adentro.' : 'Orden del capitán: te quedas en tierra.';
+          reason = accept ? 'Orden del jefe: adentro.' : 'Orden del jefe: te quedas fuera.';
+          speech = reason;
           audio = await this.speak(reason);
         }
       }
@@ -156,7 +162,7 @@ export class Game {
       else this.rejected++;
       const shown = this.wait(`turn:${person.id}`, this.ackTimeoutMs);
       this.emit('verdict', {
-        id: person.id, name: person.name, accept, reason, audio,
+        id: person.id, name: person.name, accept, reason, speech, audio,
         saved: this.saved, rejected: this.rejected,
       });
       await shown;
