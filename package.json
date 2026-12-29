@@ -20,6 +20,7 @@
   "main": "electron/main.cjs",
   "license": "AGPL-3.0-only",
   "dependencies": {
+    "ffmpeg-static": "^5.2.0",
     "node-llama-cpp": "^3.18.1",
     "sherpa-onnx-node": "^1.12.23",
     "tiktok-live-connector": "^2.6.0"

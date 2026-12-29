@@ -15,7 +15,9 @@ export const DEFAULTS = {
   tiktok: { user: '', apiKey: '', roomId: '' },
   audio: { voice: 100, fx: 60, muted: false }, // volúmenes en % (se cambian desde el panel)
   bots: { enabled: false, perMinute: 10, mode: 'vacia', acceptRate: 30 }, // invitados de relleno (marcados con 🤖)
-  vip: { enabled: true, minDiamonds: 1 }, // quien regala: adelanta la cola y lleva corona (no compra la entrada)
+  vip: { enabled: true, minDiamonds: 1 },
+  clips: { enabled: true }, // grabar los mejores momentos y montar el resumen de cada noche
+  hype: { enabled: true, goal: 300, seconds: 60, speed: 1.3, boost: 30 }, // termómetro de likes y modo desmadre // quien regala: adelanta la cola y lleva corona (no compra la entrada)
   ai: {
     engine: 'integrada',     // integrada | ollama
     model: 'recomendado',    // clave del catálogo o "personalizado"
@@ -69,6 +71,14 @@ export function sanitize(c) {
       voice: Math.round(num(c.audio?.voice, 0, 100, d.audio.voice)),
       fx: Math.round(num(c.audio?.fx, 0, 100, d.audio.fx)),
       muted: c.audio?.muted === true,
+    },
+    clips: { enabled: c.clips?.enabled !== false },
+    hype: {
+      enabled: c.hype?.enabled !== false,
+      goal: Math.round(num(c.hype?.goal, 10, 100000, d.hype.goal)),
+      seconds: Math.round(num(c.hype?.seconds, 10, 600, d.hype.seconds)),
+      speed: Math.round(num(c.hype?.speed, 1, 2, d.hype.speed) * 10) / 10,
+      boost: Math.round(num(c.hype?.boost, 0, 60, d.hype.boost)),
     },
     vip: {
       enabled: c.vip?.enabled !== false,

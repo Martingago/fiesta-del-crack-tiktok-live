@@ -1,6 +1,6 @@
 // App de escritorio: arranca el servidor dentro de la propia app y abre dos ventanas,
 // la Escena (para capturar en TikTok LIVE Studio) y el Panel (para el presentador).
-const { app, BrowserWindow, Menu, shell, dialog } = require('electron');
+const { app, BrowserWindow, Menu, shell, dialog, session } = require('electron');
 
 // Sesión propia de TikTok (guarda cookies: si inicias sesión una vez, se recuerda)
 const TIKTOK_PARTITION = 'persist:tiktok';
@@ -136,6 +136,7 @@ if (!app.requestSingleInstanceLock()) {
           { type: 'separator' },
           { label: 'Abrir TikTok (iniciar sesión)', click: () => openTikTok() },
           { label: 'Abrir carpeta de datos', click: () => shell.openPath(app.getPath('userData')) },
+          { label: 'Abrir resúmenes de las noches', click: () => shell.openPath(path.join(app.getPath('videos'), 'La fiesta del Crack')) },
           { type: 'separator' },
           { role: 'quit', label: 'Salir' },
         ],
@@ -147,9 +148,18 @@ if (!app.requestSingleInstanceLock()) {
   app.on('second-instance', () => openPanel());
 
   app.whenReady().then(async () => {
+    // La escena graba su propio contenido para el resumen de la noche (sin preguntar y sin capturar nada más)
+    session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
+      if (scene && !scene.isDestroyed() && request.frame && isLocal(request.frame.url)) return callback({ video: request.frame });
+      callback({});
+    });
     try {
       const { startApp } = await import(pathToFileURL(path.join(__dirname, '..', 'src', 'app.js')).href);
-      server = await startApp({ dataDir: app.getPath('userData'), port: 3000, logChat: true, resolveRoomId, openTikTok });
+      server = await startApp({
+        dataDir: app.getPath('userData'), port: 3000, logChat: true, resolveRoomId, openTikTok,
+        summaryDir: path.join(app.getPath('videos'), 'La fiesta del Crack'), // resúmenes en la carpeta Vídeos
+        openFolder: (dir) => shell.openPath(dir),
+      });
     } catch (err) {
       dialog.showErrorBox('No se pudo arrancar', String(err?.stack || err));
       app.quit();

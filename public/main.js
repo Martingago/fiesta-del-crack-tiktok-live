@@ -1,5 +1,6 @@
 import { createRenderer } from './gl.js';
 import * as S from './scene.js';
+import { createRecorder } from './rec.js';
 
 const $ = (id) => document.getElementById(id);
 const renderer = createRenderer($('gl'));
@@ -11,6 +12,10 @@ const dancers = [];       // invitados aceptados en la pista (cada uno en su pue
 const slotOwner = new Map(); // índice del puesto -> invitado (también los que aún van de camino)
 let entries = 0;          // invitados que han entrado esta noche (para repartir puestos)
 let order = [];           // ids en la cola
+let round = 1;            // noche en curso (para el resumen)
+const rec = createRecorder(); // grabación de momentos para el resumen de la noche
+let pace = 1;             // ritmo del juego: 1 normal; en el desmadre, el del ajuste (1,3 por defecto)
+const psleep = (ms) => sleep(ms / pace);
 let now = 0;
 
 // ---------- sonido y voz ----------
@@ -37,6 +42,7 @@ function beep(freqs, type = 'square', length = 0.16) {
     o.type = type; o.frequency.value = f;
     g.gain.setValueAtTime(Math.max(peak, 0.0002), at); g.gain.exponentialRampToValueAtTime(0.0001, at + length);
     o.connect(g).connect(audioCtx.destination);
+    if (rec.dest) g.connect(rec.dest);
     o.start(at); o.stop(at + length);
   });
 }
@@ -72,12 +78,25 @@ function speak(audio, text, who = null) {
   if (who) who.talking = true;
   else S.guardState.talking = true;
   const spoken = new Promise((done) => {
-    const limit = setTimeout(done, Math.min(9000, 1200 + text.length * 70));
+    const limit = setTimeout(done, Math.min(9000, 1200 + text.length * 70) / pace);
     const end = () => { clearTimeout(limit); done(); };
     if (!audioCtx) return; // sin clic todavía: se espera el tiempo de lectura
     if (audio) {
       const a = new Audio(audio);
       a.volume = vol.muted ? 0 : vol.voice;
+      a.playbackRate = pace; // en el desmadre se habla más rápido, sin voz de pito
+      a.preservesPitch = true;
+      if (rec.dest) {
+        // con la grabación activa, la voz pasa por el mezclador para que también quede en el resumen
+        try {
+          const src = audioCtx.createMediaElementSource(a);
+          const g = audioCtx.createGain();
+          g.gain.value = vol.muted ? 0 : vol.voice;
+          a.volume = 1;
+          src.connect(g).connect(audioCtx.destination);
+          src.connect(rec.dest);
+        } catch {}
+      }
       currentAudio = a;
       a.onended = a.onerror = () => { if (currentAudio === a) currentAudio = null; end(); };
       a.play().catch(() => {});
@@ -87,7 +106,7 @@ function speak(audio, text, who = null) {
       const c = who ? candidateVoice(who.id) : { voice: browserVoice, pitch: voicePitch, rate: voiceRate };
       u.lang = c.voice?.lang || 'es-ES';
       if (c.voice) u.voice = c.voice;
-      u.rate = c.rate; u.pitch = c.pitch;
+      u.rate = c.rate * pace; u.pitch = c.pitch;
       u.volume = vol.muted ? 0 : vol.voice;
       u.onend = u.onerror = end;
       speechSynthesis.speak(u);
@@ -323,7 +342,8 @@ function arrangeQueue(entering) {
 // ---------- HUD ----------
 let capacity = 100;
 let lastSaved = 0;
-function stats({ saved, rejected, round }) {
+function stats({ saved, rejected, round: r }) {
+  if (r) round = r;
   if (saved !== undefined) lastSaved = saved;
   if (saved !== undefined) $('saved').textContent = `🎉 ${saved}/${capacity} dentro`;
   if (rejected !== undefined) $('rejected').textContent = `🚫 ${rejected}`;
@@ -339,6 +359,7 @@ function card(id, title, text, cls) {
 
 // ---------- acciones ----------
 async function turn(e) {
+  rec.start({ kind: 'turn', name: e.name, comment: e.comment, bot: Boolean(e.bot), vip: Boolean(e.vip), hype: hype.active, round });
   order = order.filter((q) => q.id !== e.id);
   const p = people.get(e.id) || addPerson(e, S.QUEUE_SPOTS[0]);
   p.label.classList.add('active');
@@ -363,7 +384,7 @@ async function verdict(e) {
     p.sad = !e.accept;
     S.burst([S.DESK[0], 2.6, S.DESK[2]], e.accept ? 0x55ff99 : 0xff4444, 22, { speed: 1.6, size: 0.14 });
   }
-  await Promise.all([speak(e.audio, e.speech ?? e.reason), sleep(1800)]);
+  await Promise.all([speak(e.audio, e.speech ?? e.reason), psleep(1800)]);
   S.guardState.gesture = null;
   card('say', null);
   card('verdict', null);
@@ -377,13 +398,16 @@ async function verdict(e) {
       walk(p, S.REJECT_PATH, 2.6).then(() => intoDumpster(p));
     }
   }
-  await sleep(700);
+  await psleep(700);
+  if (rec.kind === 'turn') rec.stop({ accept: Boolean(e.accept), reason: e.reason, ...(hype.active && { hype: true }) });
   S.setLamp('wait');
   post('/api/ack', { key: `turn:${e.id}` });
 }
 
 // Fin de la noche: aforo completo (fuegos artificiales) o redada de la policía (motivo)
 async function launch(e) {
+  if (rec.busy) await rec.stop();
+  const recording = rec.start({ kind: 'launch', round: e.round, police: Boolean(e.reason) }, 25);
   await sleep(2000); // que el último llegue a la fiesta
   if (e.reason) {
     S.setPolice(true);
@@ -409,6 +433,8 @@ async function launch(e) {
     await sleep(2500);
     S.setFinale(false);
   }
+  // con el final grabado, el servidor monta el resumen de la noche
+  if (recording) rec.stop().then(() => post('/api/resumen', { round: e.round }));
   $('big').className = 'small';
   $('big').textContent = 'Nueva noche… se abren las puertas';
   await sleep(2000);
@@ -426,6 +452,8 @@ function fitText(el, base, share) {
 
 function setParty(p) {
   if (!p) return;
+  recordWanted = p.record !== false;
+  maybeInitRec();
   setVolume(p.audio);
   $('title').textContent = `🎂 ${p.title}`;
   fitText($('title'), 6.4, 0.94);
@@ -437,13 +465,97 @@ function setParty(p) {
 }
 
 function reset(s) {
+  if (s.round) round = s.round;
   setParty(s.party);
+  updateHype(s.hype);
   for (const p of [...people.values()]) removePerson(p);
   restoreFloor(previewGuests ?? s.inside);
   capacity = s.capacity;
   order = [...s.queue];
   stats(s);
   arrangeQueue();
+}
+
+// ---------- termómetro de likes y modo desmadre ----------
+const hype = { active: false, endAt: 0, seconds: 60, speed: 1.3, likes: 0, goal: 300, enabled: true };
+function updateHype(h) {
+  if (!h) return;
+  Object.assign(hype, { enabled: h.enabled, likes: h.likes, goal: h.goal, seconds: h.seconds, speed: h.speed });
+  $('thermo').classList.toggle('off', !h.enabled);
+  if (h.active) hype.endAt = performance.now() + h.remainingMs;
+  if (h.active && !hype.active) startDesmadre();
+  if (!h.active && hype.active) stopDesmadre();
+  drawThermo();
+}
+function drawThermo() {
+  const th = $('thermo');
+  if (hype.active) {
+    const left = Math.max(0, hype.endAt - performance.now());
+    th.querySelector('.fill').style.height = `${(left / (hype.seconds * 1000)) * 100}%`;
+    th.querySelector('.txt').textContent = `${Math.ceil(left / 1000)} s`;
+  } else {
+    th.querySelector('.fill').style.height = `${Math.min(100, (hype.likes / Math.max(1, hype.goal)) * 100)}%`;
+    th.querySelector('.txt').textContent = `${hype.likes}/${hype.goal}`;
+  }
+}
+function startDesmadre() {
+  hype.active = true;
+  pace = hype.speed;
+  $('thermo').classList.add('full');
+  $('thermo').querySelector('.tip').textContent = '¡DESMADRE!';
+  S.setHype(true);
+  S.setFinale(true);
+  const flash = $('hypeFlash');
+  flash.classList.remove('on');
+  void flash.offsetWidth; // reinicia la animación
+  flash.classList.add('on');
+  $('world').className = 'shake';
+  setTimeout(() => { if (hype.active) $('world').className = 'beat'; }, 2600);
+  setTimeout(() => S.setFinale(false), 3500);
+  // bocina y fanfarria
+  beep([196, 196, 262], 'sawtooth', 0.22);
+  setTimeout(() => beep([523, 659, 784, 1047, 1319], 'triangle', 0.09), 700);
+  confetti.on = true;
+  // el desmadre es el mejor gancho para el resumen
+  if (rec.busy) rec.mark({ hype: true });
+  else if (rec.start({ kind: 'hype', round })) setTimeout(() => rec.kind === 'hype' && rec.stop(), 7000);
+}
+function stopDesmadre() {
+  hype.active = false;
+  pace = 1;
+  $('thermo').classList.remove('full');
+  $('thermo').querySelector('.tip').textContent = '¡dale like!';
+  S.setHype(false);
+  $('world').className = '';
+  confetti.on = false;
+}
+
+// Confeti: papelitos de colores que caen por toda la pantalla mientras dura el desmadre
+const confetti = { on: false, bits: [], ctx: $('confetti').getContext('2d') };
+const CONFETTI_COLORS = ['#ff2bd6', '#22e5ff', '#ffe14d', '#7dff6b', '#ff7a2b', '#ffffff'];
+function drawConfetti(dt) {
+  const cv = $('confetti');
+  const w = cv.clientWidth * devicePixelRatio | 0, h = cv.clientHeight * devicePixelRatio | 0;
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  const c = confetti.ctx;
+  if (!confetti.on && !confetti.bits.length) { if (confetti.drawn) { c.clearRect(0, 0, w, h); confetti.drawn = false; } return; }
+  if (confetti.on) {
+    const n = Math.round((confetti.bits.length < 40 ? 400 : 140) * dt); // ráfaga al empezar y luego lluvia continua
+    for (let i = 0; i < n && confetti.bits.length < 420; i++) {
+      confetti.bits.push({ x: Math.random() * w, y: -20 - Math.random() * h * 0.3, vy: (0.18 + Math.random() * 0.22) * h, vx: (Math.random() - 0.5) * 0.08 * w,
+        r: Math.random() * 6, vr: (Math.random() - 0.5) * 12, s: (0.012 + Math.random() * 0.012) * w, color: CONFETTI_COLORS[Math.floor(Math.random() * CONFETTI_COLORS.length)], wob: Math.random() * 6 });
+    }
+  }
+  c.clearRect(0, 0, w, h);
+  confetti.drawn = true;
+  confetti.bits = confetti.bits.filter((b) => {
+    b.y += b.vy * dt; b.x += b.vx * dt + Math.sin(b.wob += dt * 5) * 0.6; b.r += b.vr * dt;
+    c.save(); c.translate(b.x, b.y); c.rotate(b.r);
+    c.fillStyle = b.color;
+    c.fillRect(-b.s / 2, -b.s / 4, b.s, (b.s / 2) * Math.abs(Math.cos(b.r * 1.7)) + 1); // gira y "parpadea" como papel
+    c.restore();
+    return b.y < h + 30;
+  });
 }
 
 // Alguien ha regalado: corona al momento; si estaba en la cola, sube a su nuevo puesto
@@ -463,6 +575,8 @@ function onVip(e) {
   }
   card('gift', `👑 ${e.name} es VIP`, e.promote ? `¡Se adelanta al puesto ${e.promote.pos + 1} de la cola!` : '¡Corona en la fiesta!');
   beep([784, 988, 1175, 1568], 'triangle', 0.1);
+  if (rec.busy) rec.mark({ vip: true });
+  else if (rec.start({ kind: 'vip', round })) setTimeout(() => rec.kind === 'vip' && rec.stop(), 5000);
   clearTimeout(onVip.timer);
   onVip.timer = setTimeout(() => card('gift', null), 4000);
 }
@@ -476,6 +590,7 @@ source.onmessage = ({ data }) => {
   if (e.type === 'hello') then(() => reset(e));
   else if (e.type === 'join') { order.splice(e.pos ?? order.length, 0, e); arrangeQueue(true); }
   else if (e.type === 'vip') onVip(e);
+  else if (e.type === 'hype') updateHype(e);
   else if (e.type === 'remove') {
     order = order.filter((q) => q.id !== e.id);
     const p = people.get(e.id);
@@ -489,9 +604,16 @@ source.onmessage = ({ data }) => {
   else if (e.type === 'volume') setVolume(e);
 };
 
+// La grabación solo se hace en la pantalla de la app de escritorio (o con ?grabar=1), nunca en OBS
+const canRecord = params.has('app') || params.has('grabar');
+let recordWanted = true;
+function maybeInitRec() {
+  if (canRecord && recordWanted && audioCtx && !rec.ready) rec.init(audioCtx);
+}
 $('start').onclick = () => {
   audioCtx = new AudioContext();
   $('start').remove();
+  maybeInitRec();
 };
 // Vista previa de la pista llena: http://localhost:3000/?pista=100 (solo en esta pantalla, no cambia el juego)
 let previewGuests = null;
@@ -551,25 +673,31 @@ function placeLabel(p, height) {
   p.label.style.zIndex = String(Math.round(500 + p.root.pos[2] * 10)); // los de delante tapan a los de detrás
 }
 
+let clock = 0; // reloj de la escena (corre más deprisa en el desmadre)
 const fps = { n: 0, t0: 0, value: 0 };
 window.__fps = fps; // para medir el rendimiento en pruebas
 function frame(ms) {
   const t0 = performance.now();
   fps.n++;
   if (ms - fps.t0 > 1000) { fps.value = fps.n * 1000 / (ms - fps.t0); fps.n = 0; fps.t0 = ms; }
-  const t = ms / 1000, dt = Math.min(0.05, t - now || 0.016);
+  const t = ms / 1000, realDt = Math.min(0.05, t - now || 0.016);
   now = t;
-  for (const p of people.values()) { movePerson(p, dt); S.animatePerson(p, t); }
-  S.updateScene(t, dt);
+  // en el desmadre todo va más deprisa: andar, bailar, el coche, el DJ...
+  const dt = realDt * pace * (hype.active ? 1.15 : 1);
+  clock += dt;
+  for (const p of people.values()) { movePerson(p, dt); S.animatePerson(p, clock); }
+  S.updateScene(clock, dt);
   S.camera.pos = [S.camera.base[0] + Math.sin(t * 0.15) * 0.35, S.camera.base[1], S.camera.base[2]];
-  for (const p of [...dancers, ...leaving]) { movePerson(p, dt); S.animatePerson(p, t); }
-  updateSpot(dt);
+  for (const p of [...dancers, ...leaving]) { movePerson(p, dt); S.animatePerson(p, clock); }
+  updateSpot(realDt);
+  drawConfetti(realDt);
+  if (hype.active) drawThermo();
   renderer.render(S.scene, S.camera);
   const sign = renderer.project(S.SIGN_POS);
   if (sign) { $('sign').style.left = `${sign.x}px`; $('sign').style.top = `${sign.y}px`; }
   for (const p of people.values()) placeLabel(p, 2.15);
   for (const p of dancers) placeLabel(p, 2.1);
-  updateFloorLabels(dt);
+  updateFloorLabels(realDt);
   for (const p of leaving) placeLabel(p, 2.15);
   fps.ms = (fps.ms ?? 0) * 0.95 + (performance.now() - t0) * 0.05; // coste medio del fotograma en JS
   requestAnimationFrame(frame);

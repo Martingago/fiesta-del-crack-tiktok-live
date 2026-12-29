@@ -113,6 +113,33 @@
     </section>
 
     <section>
+      <h2>🎬 Resumen de cada noche</h2>
+      <p class="hint">La pantalla del directo graba cada turno con las voces, el desmadre y el final de la noche. Al acabar la noche (o si termina el directo) monta un vídeo vertical con los mejores momentos, listo para subir a TikTok, y guarda también los momentos sueltos y un texto para la publicación. Se guarda en tu carpeta <b>Vídeos › La fiesta del Crack</b>. Solo graba la ventana de la escena de esta app, nada más de tu PC.</p>
+      <label class="check"><input type="checkbox" id="clipsEnabled"> Grabar momentos y montar el resumen</label>
+    </section>
+
+    <section>
+      <h2>🔥 Termómetro de likes</h2>
+      <p class="hint">Los likes del directo llenan un termómetro en pantalla. Al llenarse llega el <b>modo desmadre</b>: lluvia de confeti, focos de colores, la escena vibra, todo va más rápido y el Toni deja entrar a más gente. Los invitados de relleno no dan likes.</p>
+      <label class="check"><input type="checkbox" id="hypeEnabled"> Activar el termómetro</label>
+      <div class="row">
+        <div class="grow">
+          <label for="hypeGoal">Likes para llenarlo</label>
+          <input type="number" id="hypeGoal" min="10" max="100000">
+        </div>
+        <div class="grow">
+          <label for="hypeSeconds">Duración del desmadre (segundos)</label>
+          <input type="number" id="hypeSeconds" min="10" max="600">
+        </div>
+      </div>
+      <label for="hypeSpeed">Ritmo durante el desmadre: <b id="hypeSpeedV">1.3</b>×</label>
+      <input type="range" id="hypeSpeed" min="1" max="2" step="0.1">
+      <label for="hypeBoost">Más fácil entrar: <b id="hypeBoostV">30</b> puntos más de aceptados</label>
+      <input type="range" id="hypeBoost" min="0" max="60" step="5">
+      <div class="hint">Ejemplo: si normalmente entra el 40 %, en el desmadre entra alrededor del 70 %. En un directo con mucha gente, sube los likes necesarios (TikTok manda muchos likes por segundo).</div>
+    </section>
+
+    <section>
       <h2>👑 Los que regalan</h2>
       <p class="hint">Quien envía un regalo en el directo se adelanta en la cola (por delante de los que no han regalado) y en la fiesta lleva corona y su nombre en dorado, siempre visible. Le dura todo el directo. El Toni le juzga igual que a todos: el regalo no compra la entrada.</p>
       <label class="check"><input type="checkbox" id="vipEnabled"> Activar ventajas para los que regalan</label>
@@ -357,6 +384,8 @@ function toggles() {
   $('botsRateV').textContent = $('botsRate').value;
   $('botsAcceptV').textContent = $('botsAccept').value;
   $('speedV').textContent = $('speed').value;
+  $('hypeSpeedV').textContent = Number($('hypeSpeed').value).toFixed(1);
+  $('hypeBoostV').textContent = $('hypeBoost').value;
 }
 
 function fill() {
@@ -384,6 +413,12 @@ function fill() {
   $('tone').value = c.ai.tone || 'suave';
   $('botsEnabled').checked = c.bots.enabled;
   $('vipEnabled').checked = c.vip.enabled;
+  $('hypeEnabled').checked = c.hype.enabled;
+  $('clipsEnabled').checked = c.clips.enabled;
+  $('hypeGoal').value = c.hype.goal;
+  $('hypeSeconds').value = c.hype.seconds;
+  $('hypeSpeed').value = c.hype.speed;
+  $('hypeBoost').value = c.hype.boost;
   $('vipMin').value = c.vip.minDiamonds;
   $('botsRate').value = c.bots.perMinute;
   $('botsMode').value = c.bots.mode;
@@ -414,6 +449,8 @@ function collect() {
     launchOnLimit: $('launchOnLimit').checked,
     allowRepeat: $('allowRepeat').checked,
     extraBlocked: $('extraBlocked').value,
+    clips: { enabled: $('clipsEnabled').checked },
+    hype: { enabled: $('hypeEnabled').checked, goal: Number($('hypeGoal').value), seconds: Number($('hypeSeconds').value), speed: Number($('hypeSpeed').value), boost: Number($('hypeBoost').value) },
     vip: { enabled: $('vipEnabled').checked, minDiamonds: Number($('vipMin').value) },
     bots: { enabled: $('botsEnabled').checked, perMinute: Number($('botsRate').value), mode: $('botsMode').value, acceptRate: Number($('botsAccept').value) },
     tiktok: { user: $('tiktokUser').value, apiKey: $('tiktokKey').value, roomId: $('tiktokRoom').value },

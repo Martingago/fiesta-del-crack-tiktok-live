@@ -136,6 +136,24 @@ const beams = [-6, 6].map((x, i) => {
   return b;
 });
 
+// focos de colores del modo desmadre: cuelgan sobre el jardín y barren la escena
+const hypeLights = [[-9, -6], [-3, -9], [3, -9], [9, -6], [-6, -17], [6, -17]].map(([x, z], i) => {
+  const pivot = group(x, 15, z);
+  const color = NEON[i % NEON.length];
+  pivot.add(N('cyl', color, 0, -10, 0, 1.3, 20, 1.3, { glow: 1, alpha: 0.2 })); // llega hasta el suelo y lo atraviesa
+  const pool = N('cyl', color, x, 0.06, z, 3.2, 0.03, 3.2, { glow: 1, alpha: 0.4 });
+  pivot.visible = pool.visible = false;
+  pivot.phase = i * 1.7;
+  pivot.pool = pool;
+  scene.add(pivot, pool);
+  return pivot;
+});
+let hype = false;
+export function setHype(on) {
+  hype = on;
+  for (const l of hypeLights) l.visible = l.pool.visible = on;
+}
+
 // ---------- piscina con tigre flotante ----------
 const pool = group(-6, 0, -10.5);
 pool.add(N('box', 0xf4f1ea, 0, 0.12, 0, 7.6, 0.28, 4.6), N('box', 0x2ad4ff, 0, 0.16, 0, 7, 0.3, 4, { glow: 0.55 }));
@@ -449,6 +467,19 @@ export function updateScene(t, dt) {
   for (const b of beams) {
     b.rot = [Math.sin(t * 0.6 + b.phase) * 0.5, 0, Math.cos(t * 0.45 + b.phase) * 0.6];
     b.children[0].color = police ? siren : [1, 0.95, 0.77];
+  }
+
+  // focos del desmadre: cada uno barre en su dirección y su círculo de luz le sigue por el suelo
+  if (hype) {
+    hypeLights.forEach((l, i) => {
+      const ax = Math.sin(t * 1.3 + l.phase) * 0.55, az = Math.cos(t * 1.05 + l.phase * 1.3) * 0.45;
+      l.rot = [ax, 0, az];
+      // donde el haz toca el suelo (el pivote está a 15 m): ahí va la mancha de luz
+      l.pool.pos = [l.pos[0] + (15 * Math.sin(az)) / (Math.cos(ax) * Math.cos(az)), 0.06, l.pos[2] - 15 * Math.tan(ax)];
+      const c = hex(NEON[(Math.floor(t * 1.5) + i) % NEON.length]);
+      l.children[0].color = c;
+      l.pool.color = c;
+    });
   }
 
   // DJ alienígena

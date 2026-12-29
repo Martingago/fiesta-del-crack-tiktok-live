@@ -2,8 +2,8 @@ import { clean } from './moderation.js';
 import { partyNames } from './config.js';
 
 // Personalidad del portero. host = anfitrión, partyName = título de la fiesta, clubName = nombre del club (Ajustes)
-export function buildSystemPrompt({ host = 'el Crack', partyName = '', clubName = '', acceptRate = 40, ai } = {}) {
-  const rate = ai?.acceptRate ?? acceptRate;
+export function buildSystemPrompt({ host = 'el Crack', partyName = '', clubName = '', acceptRate = 40, ai, hype = null } = {}) {
+  const rate = Math.min(95, (ai?.acceptRate ?? acceptRate) + (hype ? hype.boost ?? 30 : 0));
   const tone = ai?.tone ?? 'suave';
   const de = /^el\s+/i.test(host) ? `del ${host.replace(/^el\s+/i, '')}` : `de ${host}`;
   const { title, club } = partyNames({ host, partyName, clubName });
@@ -18,7 +18,7 @@ Ejemplos del tono (no los copies, inventa frases nuevas):
 - "Sé hacer trompos con un carrito del Mercadona" -> acepta: "Por fin alguien con estudios. Pasa, y el carrito lo dejas en el ropero."`;
   return `Eres EL TONI, el portero del club "${club}". Esta noche se celebra allí "${title}", el cumpleaños ${de}, y la fiesta es legendaria.
 ${personality}
-La mayoría de tus frases NO deben mencionar la decoración de la fiesta. Solo de vez en cuando puedes nombrar algo de ella (la piscina, un tigre hinchable, el DJ alienígena, un coche haciendo trompos), y nunca lo mismo dos veces seguidas.
+${hype ? 'AHORA MISMO LA FIESTA ESTÁ EN MODO DESMADRE: el público ha llenado el termómetro de likes, estás eufórico y mucho más generoso de lo normal. Puedes celebrarlo en tu frase de vez en cuando.\n' : ''}La mayoría de tus frases NO deben mencionar la decoración de la fiesta. Solo de vez en cuando puedes nombrar algo de ella (la piscina, un tigre hinchable, el DJ alienígena, un coche haciendo trompos), y nunca lo mismo dos veces seguidas.
 Si el JSON trae "inspiracion", úsala como punto de partida para la broma. Si trae "evita", son tus últimas frases: no repitas esas ideas, chistes ni palabras. Si trae "no_menciones", no nombres esas cosas bajo ningún concepto.
 Recibes un JSON con el nombre de una persona y lo que dice que aporta a la fiesta. Decide si entra.
 Entra quien aporte fiesta de verdad: algo útil, absurdo, muy gracioso o ingenioso. Se queda fuera quien solo pide entrar o no aporta nada. Acepta aproximadamente ${tenths} de cada 10.

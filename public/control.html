@@ -39,6 +39,7 @@
 <button id="filter">Filtro: propuestas</button>
 <button id="repeatBtn" title="Permitir que la misma persona vuelva a la cola">🔁 Repetir: no</button>
 <button id="botsBtn" title="Invitados de relleno (🤖) cuando hay poca gente">🤖 Relleno: no</button>
+<button id="testLikes" title="Suma 50 likes al termómetro, como si llegaran del directo">❤️ +50 likes (prueba)</button>
 <button id="testGift" title="Simula que el primero real de la cola (sin 🤖) envía un regalo: se adelanta y lleva corona">👑 Probar regalo</button>
 <button id="simLimit" title="Prueba lo que pasa cuando se alcanza el límite de Euler Stream: llega la policía">Simular límite (policía)</button>
 <div id="vol">
@@ -47,6 +48,9 @@
   <label>Efectos <input type="range" id="volFx" min="0" max="100" step="5"> <span id="volFxV"></span></label>
   <button id="mute">🔇 Silenciar</button>
 </div>
+<div id="resumen">🎬 <b>Resumen de la noche:</b> <span id="resumenState">se monta solo al acabar cada noche</span>
+  <button id="resumenNow" title="Monta ya el vídeo con los mejores momentos de la noche en curso">Montar resumen ahora</button>
+  <button id="resumenOpen" title="Abre la carpeta donde se guardan los resúmenes">Abrir carpeta</button></div>
 <div id="tt">TikTok: <b id="ttState">—</b> <span id="ttInfo"></span></div>
 <div id="now"></div>
 <button class="ok" data-accept="1">✅ Entra</button>
@@ -139,6 +143,15 @@ function addLog(e) {
 $('#onlyOk').onchange = () => { for (const li of $('#log').children) li.hidden = $('#onlyOk').checked && !li.dataset.ok; };
 $('#clearLog').onclick = () => { $('#log').replaceChildren(); total = accepted = 0; $('#logCount').textContent = ''; };
 $('#simLimit').onclick = () => post('/api/simulate-limit');
+$('#resumenNow').onclick = async () => {
+  const r = await post('/api/resumen').then((x) => x.json()).catch(() => null);
+  if (r && r.ok === false) $('#resumenState').textContent = r.error;
+};
+$('#resumenOpen').onclick = async () => {
+  const r = await post('/api/abrir-resumenes').then((x) => x.json()).catch(() => null);
+  if (r && r.ok === false) $('#resumenState').textContent = r.error;
+};
+$('#testLikes').onclick = () => post('/api/test-likes', { n: 50 });
 $('#testGift').onclick = async () => {
   const r = await post('/api/test-gift').then((x) => x.json()).catch(() => null);
   if (r && r.ok === false) alert(r.error);
@@ -150,6 +163,11 @@ $('#filter').onclick = () => post('/api/filter', { value: state.filter === 'todo
 new EventSource('/events').onmessage = ({ data }) => {
   const e = JSON.parse(data);
   if (e.type === 'incoming') return addLog(e);
+  if (e.type === 'resumen') {
+    $('#resumenState').textContent = e.state === 'montando' ? `montando el de la noche ${e.round}…`
+      : e.state === 'listo' ? `✅ noche ${e.round} lista: ${e.moments} momentos, ${e.seconds} s (en «Abrir carpeta»)` : `❌ ${e.detail}`;
+    return;
+  }
   if (e.type === 'tiktok') return drawTikTok(e);
   if (e.type === 'hello') {
     drawTikTok(e.tiktok);

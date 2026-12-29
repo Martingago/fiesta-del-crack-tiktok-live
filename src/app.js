@@ -9,6 +9,7 @@ import { Game } from './game.js';
 import { createJudge, buildSystemPrompt } from './judge.js';
 import { createTts } from './tts.js';
 import { connectTikTok } from './tiktok.js';
+import { createClips } from './clips.js';
 import { clean, setExtraBlocked } from './moderation.js';
 import { createVoicePool } from './voices.js';
 import { createConfigStore, partyNames } from './config.js';
@@ -53,7 +54,7 @@ async function startLog(dataDir) {
 }
 
 // resolveRoomId / openTikTok: los pone la app de escritorio (navegador integrado); en modo web no existen
-export async function startApp({ dataDir, port = 3000, demo = false, logChat = true, resolveRoomId = null, openTikTok = null } = {}) {
+export async function startApp({ dataDir, port = 3000, demo = false, logChat = true, resolveRoomId = null, openTikTok = null, summaryDir = null, openFolder = null } = {}) {
   await startLog(dataDir);
   const store = createConfigStore(dataDir);
   await store.load();
@@ -78,7 +79,7 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
   const party = () => {
     const c = store.get();
     const { title, club, sign } = partyNames(c);
-    return { host: c.host, title, club, sign, capacity: c.capacity, audio: c.audio };
+    return { host: c.host, title, club, sign, capacity: c.capacity, audio: c.audio, record: c.clips.enabled };
   };
 
   // ---------- servicios (se rehacen cuando cambian los ajustes) ----------
@@ -101,7 +102,7 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
     svc.aiKey = key;
     await svc.llm?.dispose();
     svc.llm = null;
-    const system = () => buildSystemPrompt(store.get());
+    const system = () => buildSystemPrompt({ ...store.get(), hype: game.hypeActive() ? game.hypeCfg : null });
     if (c.ai.engine === 'ollama') {
       svc.judge = createJudge({ url: c.ai.ollamaUrl, model: c.ai.ollamaModel, system });
       setAi({ state: 'lista', detail: `Ollama (${c.ai.ollamaModel})` });
@@ -160,7 +161,12 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
       resolveRoomId,
       onComment: (msg) => game.addComment(msg),
       onGift: (gift) => game.addGift(gift),
-      onStatus: (st) => emit('tiktok', st),
+      onLikes: (n) => game.addLikes(n),
+      onStatus: (st) => {
+        // si el directo termina a mitad de noche, se monta el resumen de lo que haya
+        if (st.state === 'terminado' && tiktokStatus?.state !== 'terminado' && store.get().clips.enabled) clips.summary(game.round);
+        emit('tiktok', st);
+      },
       onLimit,
     }).then((conn) => {
       if (svc.tiktokKey === key) svc.tiktok = conn;
@@ -175,6 +181,8 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
     game.allowRepeat = c.allowRepeat;
     game.bots = c.bots;
     game.vip = c.vip;
+    game.hypeCfg = c.hype;
+    game.emitHype(true);
     setExtraBlocked(c.extraBlocked);
     applyVoice();
     applyTikTok();
@@ -203,9 +211,19 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
   game.bots = store.get().bots;
   game.allowRepeat = store.get().allowRepeat;
   game.vip = store.get().vip;
+  game.hypeCfg = store.get().hype;
 
   // Invitados de relleno (🤖) cuando hay poca gente en el directo
   const bots = createBots({ game, getConfig: () => store.get().bots });
+
+  // Resumen de la noche en vídeo (la pantalla del directo manda los momentos grabados)
+  const clips = createClips({
+    dataDir,
+    outDir: summaryDir || path.join(dataDir, 'resumenes'),
+    emit,
+    title: () => party().title,
+    handle: () => store.get().tiktok.user,
+  });
 
   // Si se pierde TikTok por el límite de Euler Stream, llega la policía y termina la noche
   let lastLimitLaunch = 0;
@@ -249,6 +267,7 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
   const getRoutes = {
     '/api/config': () => fullConfig(),
     '/api/party': () => party(),
+    '/api/resumenes': () => ({ list: clips.list(), busy: clips.busy(), folder: clips.outDir, enabled: store.get().clips.enabled }),
   };
 
   const actions = {
@@ -265,6 +284,17 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
     '/api/remove': (b) => game.remove(Number(b.id)),
     '/api/launch': () => game.requestLaunch(),
     '/api/simulate-limit': () => onLimit({ simulated: true }),
+    // Monta ahora el resumen de una noche (por defecto la que está en curso)
+    '/api/resumen': (b) => {
+      if (!store.get().clips.enabled) return { ok: false, error: 'La grabación de resúmenes está desactivada en Ajustes' };
+      return clips.summary(Number(b.round) || game.round);
+    },
+    '/api/abrir-resumenes': async () => {
+      await mkdir(clips.outDir, { recursive: true });
+      return openFolder ? (openFolder(clips.outDir), true) : { ok: false, error: `Carpeta: ${clips.outDir}` };
+    },
+    // Prueba: suma likes al termómetro como si llegaran del directo
+    '/api/test-likes': (b) => { game.addLikes(Math.max(1, Math.min(100000, Number(b.n) || 50))); return true; },
     // Prueba: simula un regalo del primero de la cola que no sea invitado de relleno (o del último que entró)
     '/api/test-gift': () => {
       const p = game.queue.find((q) => !q.bot && !q.vip) ?? [...game.inside].reverse().find((g) => !g.bot && !g.vip);
@@ -356,6 +386,27 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
       return res.end(JSON.stringify(await getRoutes[pathname]()));
     }
 
+    // Grabación de un momento (vídeo webm de la pantalla del directo)
+    if (req.method === 'POST' && pathname === '/api/clip') {
+      if (!store.get().clips.enabled) return res.writeHead(204).end();
+      const chunks = [];
+      let size = 0;
+      for await (const chunk of req) {
+        size += chunk.length;
+        if (size > 150e6) return res.writeHead(413).end();
+        chunks.push(chunk);
+      }
+      try {
+        const meta = JSON.parse(decodeURIComponent(req.headers['x-clip-meta'] || '%7B%7D'));
+        const r = await clips.save(meta, Buffer.concat(chunks));
+        res.writeHead(200, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ ok: true, ...r }));
+      } catch (err) {
+        console.warn('[clip]', err.message);
+        return res.writeHead(400).end();
+      }
+    }
+
     if (req.method === 'POST' && actions[pathname]) {
       if (!req.headers['content-type']?.startsWith('application/json')) return res.writeHead(415).end();
       let body = '';
@@ -410,6 +461,9 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
     };
     for (let k = 0; k < 8; k++) feed();
     demoTimer = setInterval(() => game.queue.length < 10 && feed(), 3500);
+    // likes de mentira para ver el termómetro en la demo
+    const likesTimer = setInterval(() => game.addLikes(2 + Math.floor(Math.random() * 7)), 1000);
+    likesTimer.unref?.();
   }
 
   return {

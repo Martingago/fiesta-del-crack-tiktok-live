@@ -9,6 +9,11 @@ export class Game {
     this.saved = 0;
     this.inside = []; // invitados aceptados esta noche (la pista de baile), en orden de entrada
     this.vip = { enabled: true, minDiamonds: 1 }; // ajustes de los que regalan
+    // Termómetro de likes: al llenarse llega el «desmadre» (más ritmo y más fácil entrar) durante un rato
+    this.hypeCfg = { enabled: true, goal: 300, seconds: 60, speed: 1.3, boost: 30 };
+    this.hype = { likes: 0, until: 0, count: 0 };
+    this.hypeTimer = null;
+    this.hypeEmitAt = 0;
     this.donors = new Map(); // userId -> { diamonds, vip } durante todo el directo (no se borra al acabar la noche)
     this.rejected = 0;
     this.paused = false;
@@ -32,6 +37,7 @@ export class Game {
       filter: this.filter,
       allowRepeat: Boolean(this.allowRepeat),
       bots: this.bots ?? null,
+      hype: this.hypeState(),
       current: this.current && { id: this.current.id, name: this.current.name, comment: this.current.comment, vip: Boolean(this.current.vip) },
       queue: this.queue.map(({ id, name, comment, bot, vip }) => ({ id, name, comment, bot, vip: Boolean(vip) })),
     };
@@ -68,6 +74,48 @@ export class Game {
     this.emit('join', { id: person.id, name: person.name, comment: person.comment, bot, vip, pos });
     this.tick();
     return true;
+  }
+
+  hypeActive() {
+    return this.hype.until > Date.now();
+  }
+
+  hypeState() {
+    const c = this.hypeCfg;
+    return { enabled: c.enabled, likes: this.hype.likes, goal: c.goal, active: this.hypeActive(), remainingMs: Math.max(0, this.hype.until - Date.now()), seconds: c.seconds, speed: c.speed, count: this.hype.count };
+  }
+
+  emitHype(force = false) {
+    const now = Date.now();
+    if (!force && now - this.hypeEmitAt < 250) {
+      // los likes llegan a ráfagas: como mucho 4 avisos por segundo a la pantalla
+      clearTimeout(this.hypeEmitLater);
+      this.hypeEmitLater = setTimeout(() => this.emitHype(true), 260);
+      return;
+    }
+    this.hypeEmitAt = now;
+    this.emit('hype', this.hypeState());
+  }
+
+  // Likes del directo (los invitados de relleno nunca dan likes). Durante el desmadre no suman.
+  addLikes(n) {
+    const c = this.hypeCfg;
+    if (!c.enabled || this.hypeActive()) return;
+    this.hype.likes = Math.min(c.goal, this.hype.likes + Math.max(0, Math.round(Number(n) || 0)));
+    if (this.hype.likes >= c.goal) return this.startHype();
+    this.emitHype();
+  }
+
+  startHype() {
+    const c = this.hypeCfg;
+    this.hype.likes = 0;
+    this.hype.until = Date.now() + c.seconds * 1000;
+    this.hype.count++;
+    clearTimeout(this.hypeTimer);
+    this.hypeTimer = setTimeout(() => { this.hype.until = 0; this.emitHype(true); }, c.seconds * 1000);
+    this.hypeTimer.unref?.();
+    this.emit('incoming', { at: Date.now(), name: '🔥 termómetro', comment: `${c.goal} likes`, accepted: true, reason: `¡DESMADRE durante ${c.seconds} s!` });
+    this.emitHype(true);
   }
 
   // Puesto donde entra alguien en la cola según su prioridad (entre iguales, por orden de llegada)

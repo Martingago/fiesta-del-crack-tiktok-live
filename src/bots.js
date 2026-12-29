@@ -148,11 +148,12 @@ export function createBots({ game, getConfig, tickMs = 1000 }) {
   const timer = setInterval(() => {
     const c = getConfig();
     if (!c?.enabled || game.paused) return;
-    const interval = 60000 / Math.max(1, c.perMinute);
+    const hype = game.hypeActive?.() ? game.hypeCfg : null;
+    const interval = 60000 / Math.max(1, c.perMinute) / (hype?.speed ?? 1);
     const needed = c.mode === 'minimo' ? game.queue.length < 3 : game.queue.length === 0;
     if (!needed || Date.now() - last < interval) return;
     last = Date.now();
-    const accept = Math.random() * 100 < (c.acceptRate ?? 30);
+    const accept = Math.random() * 100 < Math.min(95, (c.acceptRate ?? 30) + (hype?.boost ?? 0));
     // Los rechazados suelen traer una excusa floja (así el "no" parece merecido); a veces una buena, para sorprender
     const kind = accept ? 'buena' : Math.random() < 0.75 ? 'floja' : 'buena';
     game.addComment({ userId: `bot-${Date.now()}-${n++}`, name: randomUsername(), comment: randomExcuse(kind), bot: true, verdict: accept });

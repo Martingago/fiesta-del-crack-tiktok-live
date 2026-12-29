@@ -500,3 +500,59 @@ test('regalos: si ya está bailando, recibe la corona en la pista', async () => 
   assert.equal(game.addGift({ userId: 'q', name: 'Q', diamonds: 100 }), false);
   assert.equal(game.isVip('q'), false);
 });
+
+test('termómetro de likes: se llena, llega el desmadre un rato y el portero es más generoso', async () => {
+  const { game, events } = setup();
+  game.hypeCfg = { enabled: true, goal: 100, seconds: 0.05, speed: 1.3, boost: 30 };
+  game.addLikes(60);
+  assert.equal(game.hypeState().likes, 60);
+  assert.equal(game.hypeActive(), false);
+  game.addLikes(55); // se pasa del objetivo: arranca el desmadre y el termómetro vuelve a 0
+  assert.equal(game.hypeActive(), true);
+  assert.equal(game.hypeState().likes, 0);
+  game.addLikes(500); // durante el desmadre los likes no suman
+  assert.equal(game.hypeState().likes, 0);
+  assert.ok(events.some((e) => e.type === 'hype' && e.active));
+  await new Promise((r) => setTimeout(r, 90));
+  assert.equal(game.hypeActive(), false);
+  assert.ok(events.filter((e) => e.type === 'hype').at(-1).active === false);
+  // el prompt sube la proporción de aceptados (40 % + 30 = 7 de cada 10) y avisa del desmadre
+  const { buildSystemPrompt } = await import('../src/judge.js');
+  const normal = buildSystemPrompt({ ai: { acceptRate: 40 } });
+  const loco = buildSystemPrompt({ ai: { acceptRate: 40 }, hype: game.hypeCfg });
+  assert.match(normal, /Acepta aproximadamente 4 de cada 10/);
+  assert.match(loco, /Acepta aproximadamente 7 de cada 10/);
+  assert.match(loco, /MODO DESMADRE/);
+  // desactivado: no hace nada
+  game.hypeCfg = { ...game.hypeCfg, enabled: false };
+  game.addLikes(1000);
+  assert.equal(game.hypeActive(), false);
+});
+
+test('resumen de la noche: gancho, mejores turnos en orden (con un PASA y un FUERA) y final', async () => {
+  const { pickMoments } = await import('../src/clips.js');
+  const t = (at, extra) => ({ kind: 'turn', seconds: 13, at, comment: 'traigo cosas', reason: 'motivo', accept: true, bot: false, rand: 0, ...extra });
+  const clips = [
+    t(1, { bot: true, accept: false }),
+    t(2, { vip: true, reason: 'Un motivo larguísimo y muy gracioso del Toni que da para mucho' }),
+    t(3, { accept: true }),
+    t(4, { accept: true, reason: 'otro motivo con bastante gracia' }),
+    t(5, { accept: true, hype: true }),
+    t(6, { accept: true, seconds: 2 }), // demasiado corto: no vale
+    { kind: 'hype', seconds: 7, at: 5 },
+    { kind: 'launch', seconds: 14, at: 9 },
+  ];
+  const plan = pickMoments(clips, { maxTurns: 4 });
+  assert.equal(plan[0].kind, 'hype');
+  assert.equal(plan[0].use, 6);
+  assert.equal(plan.at(-1).kind, 'launch');
+  assert.equal(plan.at(-1).use, 10);
+  const turns = plan.filter((c) => c.kind === 'turn');
+  assert.equal(turns.length, 4);
+  assert.deepEqual(turns.map((c) => c.at), [...turns.map((c) => c.at)].sort((a, b) => a - b), 'en orden de la noche');
+  assert.ok(turns.some((c) => !c.accept), 'hay al menos un rechazo');
+  assert.ok(turns.some((c) => c.vip), 'el VIP sale');
+  assert.ok(plan.reduce((s, c) => s + c.use, 0) <= 70);
+  // con menos tiempo disponible, se quitan los turnos peor puntuados
+  assert.equal(pickMoments(clips, { maxSeconds: 45 }).filter((c) => c.kind === "turn").length, 2);
+});

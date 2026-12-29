@@ -58,7 +58,34 @@
      por encima, el título y contadores, y arriba del todo lo que dicen el invitado y el portero */
   #labels { z-index: 2; }
   #sign { z-index: 1; }
+  /* el mundo (escena, cartel y nombres) es lo que tiembla en el desmadre; los textos se quedan quietos */
+  #world { position: absolute; inset: 0; z-index: 1; }
+  #world.shake { animation: shake .09s linear infinite; }
+  #world.beat { animation: beat .48s ease-out infinite; }
+  @keyframes shake { 0% { transform: scale(1.05) translate(.9%, -.6%) rotate(.5deg); } 25% { transform: scale(1.05) translate(-.8%, .7%) rotate(-.6deg); }
+    50% { transform: scale(1.05) translate(.6%, .8%) rotate(.3deg); } 75% { transform: scale(1.05) translate(-.7%, -.5%) rotate(-.4deg); } 100% { transform: scale(1.05) translate(.9%, -.6%) rotate(.5deg); } }
+  @keyframes beat { 0% { transform: scale(1.045) translate(0, .5%) rotate(-.25deg); } 30% { transform: scale(1.03); } 100% { transform: scale(1.03); } }
+  #confetti { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 8; pointer-events: none; }
   #police { z-index: 3; }
+  /* termómetro de likes */
+  #thermo { position: absolute; right: 2.5%; top: 27%; width: 11cqw; height: 34%; z-index: 9; display: flex; flex-direction: column; align-items: center; filter: drop-shadow(0 .6cqw 1.2cqw #000a); }
+  #thermo .cap { font-size: 4.4cqw; line-height: 1; margin-bottom: .6cqw; }
+  #thermo .tube { position: relative; flex: 1; width: 4.6cqw; border-radius: 3cqw 3cqw 0 0; background: #1a1328cc; border: .5cqw solid #ffffffcc; border-bottom: 0; overflow: hidden; }
+  #thermo .fill { position: absolute; left: 0; right: 0; bottom: 0; height: 0%; background: linear-gradient(0deg, #ff2b5e, #ff7a2b 45%, #ffe14d); transition: height .35s ease-out; }
+  #thermo .bulb { width: 9cqw; height: 9cqw; margin-top: -.5cqw; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #ff8a9c, #ff2b5e 60%); border: .5cqw solid #ffffffcc; display: grid; place-items: center; font-size: 4.4cqw; }
+  #thermo .txt { margin-top: .8cqw; font-size: 2.9cqw; font-weight: 900; white-space: nowrap; background: #000b; padding: .3cqw 1.2cqw; border-radius: 2cqw; }
+  #thermo .tip { margin-top: .5cqw; font-size: 2.2cqw; font-weight: 800; white-space: nowrap; color: #ffe14d; text-shadow: 0 0 1cqw #000; }
+  #thermo.full .bulb { animation: pulse .35s ease-in-out infinite alternate; }
+  #thermo.full .fill { background: repeating-linear-gradient(-45deg, #ff2bd6 0 2cqw, #ffe14d 2cqw 4cqw, #22e5ff 4cqw 6cqw); background-size: 100% 200%; animation: stripes .6s linear infinite; transition: height 1s linear; }
+  #thermo.full .tip { color: #ff8ae8; }
+  #thermo.off { display: none; }
+  @keyframes pulse { from { transform: scale(1); } to { transform: scale(1.18); } }
+  @keyframes stripes { from { background-position: 0 0; } to { background-position: 0 8.5cqw; } }
+  #hypeFlash { position: absolute; top: 40%; width: 100%; text-align: center; z-index: 25; font-size: 15cqw; font-weight: 900; color: #ffe14d; opacity: 0; pointer-events: none;
+    -webkit-text-stroke: .7cqw #3a0030; paint-order: stroke fill; text-shadow: 0 0 3cqw #ff2bd6, 0 0 6cqw #ff2bd6, 0 1.2cqw 0 #000; transform: scale(.4) rotate(-6deg); }
+  #hypeFlash.on { animation: flash 2.6s ease-out forwards; }
+  @keyframes flash { 0% { opacity: 0; transform: scale(.4) rotate(-6deg); } 12% { opacity: 1; transform: scale(1.15) rotate(-4deg); } 22% { transform: scale(1) rotate(-4deg); }
+    80% { opacity: 1; transform: scale(1.05) rotate(-4deg); } 100% { opacity: 0; transform: scale(1.4) rotate(-4deg); } }
   #hud, #waiting, #ai { z-index: 10; }
   .card { z-index: 20; }
   #big { z-index: 30; }
@@ -66,9 +93,14 @@
 </head>
 <body>
 <div id="stage">
-  <canvas id="gl"></canvas>
-  <div id="labels"></div>
-  <div id="sign">CRACK CLUB</div>
+  <div id="world">
+    <canvas id="gl"></canvas>
+    <div id="sign">CRACK CLUB</div>
+    <div id="labels"></div>
+  </div>
+  <canvas id="confetti"></canvas>
+  <div id="thermo"><div class="cap">❤️</div><div class="tube"><div class="fill"></div></div><div class="bulb">🔥</div><div class="txt">0/300</div><div class="tip">¡dale like!</div></div>
+  <div id="hypeFlash">¡DESMADRE!</div>
   <div id="police"></div>
   <div id="hud">
     <h1 id="title">🎂 La fiesta del Crack</h1>

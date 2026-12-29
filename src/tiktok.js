@@ -52,7 +52,7 @@ const isOffline = (err) => err?.name === 'UserOfflineError' || /offline|isn't on
 // resolveRoomId(user) -> { roomId, live } : en la app de escritorio busca la sala abriendo la página
 // del directo en un navegador invisible (TikTok bloquea cada vez más las consultas directas).
 // roomId: número de sala escrito a mano en Ajustes (último recurso).
-export async function connectTikTok({ username, signApiKey, roomId: manualRoomId, resolveRoomId, onComment, onGift = () => {}, onStatus = () => {}, onLimit = () => {}, retryMs = 15000 }) {
+export async function connectTikTok({ username, signApiKey, roomId: manualRoomId, resolveRoomId, onComment, onGift = () => {}, onLikes = () => {}, onStatus = () => {}, onLimit = () => {}, retryMs = 15000 }) {
   const stats = { state: 'conectando', user: username, detail: '', comments: 0, viewers: null, likes: 0, joins: 0, attempts: 0, limits: 0, apiKey: Boolean(signApiKey) };
   const status = (patch) => {
     if (stopped) return;
@@ -148,7 +148,11 @@ export async function connectTikTok({ username, signApiKey, roomId: manualRoomId
   });
   // Señales de vida aunque nadie escriba
   connection.on(WebcastEvent.ROOM_USER, (data) => status({ viewers: Number(data.total ?? data.viewerCount ?? 0) || stats.viewers }));
-  connection.on(WebcastEvent.LIKE, (data) => status({ likes: stats.likes + (Number(data.count) || 1) }));
+  connection.on(WebcastEvent.LIKE, (data) => {
+    const n = Number(data.count ?? data.likeCount) || 1; // 2.6: count; versiones antiguas: likeCount
+    onLikes(n);
+    status({ likes: stats.likes + n });
+  });
   connection.on(WebcastEvent.MEMBER, () => status({ joins: stats.joins + 1 }));
   connection.on(WebcastEvent.STREAM_END ?? 'streamEnd', () => {
     console.warn(`[tiktok] el directo de @${username} ha terminado`);
