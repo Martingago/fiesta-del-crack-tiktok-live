@@ -139,7 +139,7 @@ function addPerson({ id, name, bot, vip }, pos) {
   p.route = [];
   p.label = document.createElement('div');
   p.label.className = 'label';
-  p.label.textContent = bot ? `🤖 ${name}` : name;
+  p.label.textContent = name;
   if (bot) p.label.classList.add('bot');
   $('labels').append(p.label);
   S.scene.add(p.root);
@@ -156,7 +156,7 @@ let labelTimer = 0, labelTurn = 0; // turnos de nombres (ver updateFloorLabels)
 // Si el aforo es mayor de 100, el que lleva más tiempo dentro se va a la mansión y deja su sitio.
 const nameOf = ({ name, bot, vip }) => {
   const short = Array.from(name).length > 12 ? `${Array.from(name).slice(0, 11).join('')}…` : name;
-  return bot ? `🤖 ${short}` : vip ? `👑 ${short}` : short;
+  return vip && !bot ? `👑 ${short}` : short;
 };
 
 // Quien regala: corona en la cabeza y nombre dorado (en la pista, siempre visible)
@@ -379,7 +379,8 @@ async function turn(e) {
   await walk(p, [S.DESK]);
   p.root.rot[1] = Math.PI * 0.75; // mira al guardia
   // el candidato dice su mensaje con su propia voz; luego responde el guardia (verdict)
-  card('say', e.bot ? `🤖 ${e.name} · ${T.houseGuest}` : e.vip || p.vip ? `👑 ${e.name} · ${T.vip}` : e.name, `“${e.comment}”`);
+  // los invitados de relleno no llevan icono, pero su tarjeta dice que son de la casa
+  card('say', e.bot ? `${e.name} · ${T.houseGuest}` : e.vip || p.vip ? `👑 ${e.name} · ${T.vip}` : e.name, `“${e.comment}”`);
   await speak(e.audio, e.speech ?? e.comment, p);
 }
 
