@@ -336,3 +336,35 @@ test('tono: el alcohol se permite de forma casual, sin animar a emborracharse', 
   assert.match(p, /sin animar a emborracharse/);
   assert.match(p, /ni drogas/);
 });
+
+test('el portero recibe inspiración variada y sus últimas frases para no repetirse', async () => {
+  const { createJudge, buildSystemPrompt } = await import('../src/judge.js');
+  const inputs = [];
+  let n = 0;
+  const judge = createJudge({ complete: async (sys, user) => { inputs.push(JSON.parse(user)); return { text: `{"acepta":false,"motivo":"frase ${++n}","ofensivo":false}` }; } });
+  for (let i = 0; i < 40; i++) await judge({ name: 'A', comment: 'hola' });
+  assert.deepEqual(inputs[5].evita, ['frase 5', 'frase 4', 'frase 3']);
+  const ideas = inputs.map((x) => x.inspiracion).filter(Boolean);
+  assert.ok(ideas.length > 8 && ideas.length < 32, `inspiraciones: ${ideas.length}`);
+  assert.ok(new Set(ideas).size > 5);
+  const tigres = (buildSystemPrompt({ ai: { tone: 'suave', acceptRate: 40 } }).match(/tigre/gi) || []).length;
+  assert.ok(tigres <= 2, `el prompt menciona el tigre ${tigres} veces`);
+});
+
+test('repetir: con la casilla marcada se puede volver a la cola, pero no estar dos veces a la vez', async () => {
+  const events = [];
+  const game = new Game({
+    judge: async () => ({ acepta: false, motivo: 'No', ofensivo: false }), speak: async () => null,
+    emit: (t, d) => { events.push({ type: t, ...d }); if (t === 'verdict') setImmediate(() => game.ack(`turn:${d.id}`)); },
+  });
+  game.filter = 'todo';
+  game.allowRepeat = true;
+  assert.equal(game.addComment({ userId: 'u', name: 'Ana', comment: 'traigo hielo' }), true);
+  assert.equal(game.addComment({ userId: 'u', name: 'Ana', comment: 'traigo más hielo' }), false); // ya está esperando
+  await tick();
+  assert.equal(game.addComment({ userId: 'u', name: 'Ana', comment: 'vuelvo con una tarta' }), true); // turno terminado: puede repetir
+  await tick();
+  game.allowRepeat = false;
+  assert.equal(game.addComment({ userId: 'u', name: 'Ana', comment: 'otra vez yo' }), false); // sin la casilla: una vez por noche
+  assert.match(events.filter((e) => e.type === 'incoming').at(-1).reason, /ya particip/);
+});

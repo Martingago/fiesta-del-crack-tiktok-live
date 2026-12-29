@@ -81,6 +81,8 @@
           </select>
         </div>
       </div>
+      <label class="check"><input type="checkbox" id="allowRepeat"> Permitir que la misma persona vuelva a la cola</label>
+      <div class="hint">Útil con pocos espectadores: cada uno puede volver a comentar en cuanto termine su turno (aunque le hayan aceptado o echado). Nunca puede estar dos veces en la cola a la vez.</div>
       <label class="check"><input type="checkbox" id="launchOnLimit"> Si se corta la conexión con TikTok, llega la policía y termina la noche</label>
       <label for="extraBlocked">Palabras prohibidas extra</label>
       <textarea id="extraBlocked" placeholder="separadas por comas: palabra1, palabra2"></textarea>
@@ -341,6 +343,7 @@ function fill() {
   $('capacity').value = c.capacity;
   $('filter').value = c.filter;
   $('launchOnLimit').checked = c.launchOnLimit;
+  $('allowRepeat').checked = c.allowRepeat;
   $('extraBlocked').value = c.extraBlocked;
   $('tiktokUser').value = c.tiktok.user ? `@${c.tiktok.user}` : '';
   $('tiktokKey').value = c.tiktok.apiKey;
@@ -379,6 +382,7 @@ function collect() {
     capacity: Number($('capacity').value),
     filter: $('filter').value,
     launchOnLimit: $('launchOnLimit').checked,
+    allowRepeat: $('allowRepeat').checked,
     extraBlocked: $('extraBlocked').value,
     bots: { enabled: $('botsEnabled').checked, perMinute: Number($('botsRate').value), mode: $('botsMode').value, acceptRate: Number($('botsAccept').value) },
     tiktok: { user: $('tiktokUser').value, apiKey: $('tiktokKey').value, roomId: $('tiktokRoom').value },

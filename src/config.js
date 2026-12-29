@@ -7,6 +7,7 @@ export const DEFAULTS = {
   host: 'el Crack',          // anfitrión: "La fiesta del Crack" / "La fiesta de Marta"
   capacity: 100,
   filter: 'todo',            // todo | frases
+  allowRepeat: false,        // true: cada persona puede volver a la cola cuando termine su turno
   launchOnLimit: true,       // si se pierde TikTok por el límite, llega la policía
   extraBlocked: '',          // palabras extra separadas por comas
   tiktok: { user: '', apiKey: '', roomId: '' },
@@ -56,6 +57,7 @@ export function sanitize(c) {
     host: str(c.host, 40) || d.host,
     capacity: Math.round(num(c.capacity, 1, 1000, d.capacity)),
     filter: c.filter === 'frases' ? 'frases' : 'todo',
+    allowRepeat: c.allowRepeat === true,
     launchOnLimit: c.launchOnLimit !== false,
     extraBlocked: str(c.extraBlocked, 2000),
     audio: {

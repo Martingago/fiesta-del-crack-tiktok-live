@@ -37,6 +37,7 @@
 <button id="manual">Modo manual: no</button>
 <button id="launch">Aforo completo ya</button>
 <button id="filter">Filtro: propuestas</button>
+<button id="repeatBtn" title="Permitir que la misma persona vuelva a la cola">🔁 Repetir: no</button>
 <button id="botsBtn" title="Invitados de relleno (🤖) cuando hay poca gente">🤖 Relleno: no</button>
 <button id="simLimit" title="Prueba lo que pasa cuando se alcanza el límite de Euler Stream: llega la policía">Simular límite (policía)</button>
 <div id="vol">
@@ -66,6 +67,7 @@ function draw() {
   $('#pause').textContent = state.paused ? 'Reanudar' : 'Pausar';
   $('#manual').textContent = `Modo manual: ${state.manual ? 'sí' : 'no'}`;
   $('#filter').textContent = `Filtro: ${state.filter === 'todo' ? 'todos los comentarios' : 'solo propuestas'}`;
+  $('#repeatBtn').textContent = `🔁 Repetir: ${state.allowRepeat ? 'sí' : 'no'}`;
   $('#botsBtn').textContent = `🤖 Relleno: ${state.bots?.enabled ? `sí (${state.bots.perMinute}/min)` : 'no'}`;
   const c = state.current;
   $('#now').textContent = c ? `${c.name}: “${c.comment}”` + (suggestion ? ` — IA sugiere ${suggestion.accept ? 'ENTRA' : 'FUERA'}: ${suggestion.reason}` : '') : 'Nadie en la puerta';
@@ -136,6 +138,7 @@ function addLog(e) {
 $('#onlyOk').onchange = () => { for (const li of $('#log').children) li.hidden = $('#onlyOk').checked && !li.dataset.ok; };
 $('#clearLog').onclick = () => { $('#log').replaceChildren(); total = accepted = 0; $('#logCount').textContent = ''; };
 $('#simLimit').onclick = () => post('/api/simulate-limit');
+$('#repeatBtn').onclick = () => post('/api/repeat', { value: !state.allowRepeat });
 $('#botsBtn').onclick = () => post('/api/bots', { enabled: !state.bots?.enabled });
 $('#filter').onclick = () => post('/api/filter', { value: state.filter === 'todo' ? 'frases' : 'todo' });
 

@@ -170,6 +170,7 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
     const c = store.get();
     game.capacity = c.capacity;
     game.filter = c.filter;
+    game.allowRepeat = c.allowRepeat;
     game.bots = c.bots;
     setExtraBlocked(c.extraBlocked);
     applyVoice();
@@ -197,6 +198,7 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
     filter: store.get().filter,
   });
   game.bots = store.get().bots;
+  game.allowRepeat = store.get().allowRepeat;
 
   // Invitados de relleno (🤖) cuando hay poca gente en el directo
   const bots = createBots({ game, getConfig: () => store.get().bots });
@@ -265,6 +267,12 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
       return fullConfig();
     },
     '/api/reconnect': () => applyTikTok(true),
+    // Permitir que la gente repita (desde el panel)
+    '/api/repeat': async (b) => {
+      await store.save({ allowRepeat: Boolean(b.value) });
+      game.allowRepeat = store.get().allowRepeat;
+      emit('state', game.snapshot());
+    },
     // Encender o apagar los invitados de relleno desde el panel
     '/api/bots': async (b) => {
       await store.save({ bots: { ...store.get().bots, ...(b.enabled !== undefined && { enabled: Boolean(b.enabled) }) } });

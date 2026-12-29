@@ -26,6 +26,7 @@ export class Game {
       paused: this.paused,
       manual: this.manual,
       filter: this.filter,
+      allowRepeat: Boolean(this.allowRepeat),
       bots: this.bots ?? null,
       current: this.current && { id: this.current.id, name: this.current.name, comment: this.current.comment },
       queue: this.queue.map(({ id, name, comment, bot }) => ({ id, name, comment, bot })),
@@ -46,7 +47,10 @@ export class Game {
     if (!speechText(text)) return log(false, 'solo emojis o símbolos');
     if (isBlocked(text)) return log(false, 'palabra bloqueada');
     if (this.filter === 'frases' && !bot && !looksLikePitch(text)) return log(false, 'no es una propuesta');
-    if (this.seen.has(userId)) return log(false, 'ya participó en este vuelo');
+    if (this.allowRepeat) {
+      // Puede repetir, pero solo una vez a la vez: si ya está esperando o en la puerta, se ignora
+      if (this.queue.some((p) => p.userId === userId) || this.current?.userId === userId) return log(false, 'ya está en la cola');
+    } else if (this.seen.has(userId)) return log(false, 'ya participó esta noche');
     if (this.queue.length >= this.maxQueue) return log(false, 'cola llena');
     this.seen.add(userId); // una oportunidad por persona y vuelo
     let shown = clean(name, 20);
