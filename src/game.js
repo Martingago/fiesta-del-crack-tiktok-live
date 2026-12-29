@@ -1,9 +1,11 @@
 import { clean, isBlocked, looksLikePitch, speechText } from './moderation.js';
+import { lang as langPack } from './lang/index.js';
 
 export class Game {
   constructor({ judge, speak, emit, pickVoice = async () => null, capacity = 100, filter = 'frases', maxQueue = 60, ackTimeoutMs = 30000 }) {
     Object.assign(this, { judge, speak, emit, pickVoice, capacity, filter, maxQueue, ackTimeoutMs });
     this.queue = [];
+    this.lang = 'es'; // idioma del directo (nombres de reserva, filtro de propuestas, invitados de relleno)
     this.seen = new Set();
     this.round = 1;
     this.saved = 0;
@@ -56,7 +58,7 @@ export class Game {
     if (text.length < 4) return log(false, text ? 'demasiado corto' : 'vacío');
     if (!speechText(text)) return log(false, 'solo emojis o símbolos');
     if (isBlocked(text)) return log(false, 'palabra bloqueada');
-    if (this.filter === 'frases' && !bot && !looksLikePitch(text)) return log(false, 'no es una propuesta');
+    if (this.filter === 'frases' && !bot && !looksLikePitch(text, langPack(this.lang).pitch)) return log(false, 'no es una propuesta');
     if (this.allowRepeat) {
       // Puede repetir, pero solo una vez a la vez: si ya está esperando o en la puerta, se ignora
       if (this.queue.some((p) => p.userId === userId) || this.current?.userId === userId) return log(false, 'ya está en la cola');
@@ -64,7 +66,7 @@ export class Game {
     if (this.queue.length >= this.maxQueue) return log(false, 'cola llena');
     this.seen.add(userId); // una oportunidad por persona y vuelo
     let shown = clean(name, 20);
-    if (!shown || isBlocked(shown)) shown = `Humano ${this.nextId}`;
+    if (!shown || isBlocked(shown)) shown = `${langPack(this.lang).human} ${this.nextId}`;
     const vip = !bot && this.isVip(userId);
     const person = { id: this.nextId++, userId, name: shown, comment: text, bot, vip, ...(typeof verdict === 'boolean' && { forced: verdict }) };
     // Orden de la cola: los que han regalado, luego los comentarios reales y al final los invitados de relleno

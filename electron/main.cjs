@@ -133,6 +133,7 @@ if (!app.requestSingleInstanceLock()) {
           { label: 'Escena', click: openScene },
           { label: 'Panel del presentador', click: () => openPanel('control.html') },
           { label: 'Ajustes', click: () => openPanel('ajustes.html') },
+          { label: 'Lo que dice el portero', click: () => openPanel('portero.html') },
           { type: 'separator' },
           { label: 'Abrir TikTok (iniciar sesión)', click: () => openTikTok() },
           { label: 'Abrir carpeta de datos', click: () => shell.openPath(app.getPath('userData')) },

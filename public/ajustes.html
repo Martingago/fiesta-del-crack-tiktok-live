@@ -58,11 +58,18 @@
       <li id="stepVoices">Descargar las voces</li>
       <li id="stepTiktok">Poner tu usuario de TikTok (más abajo)</li>
     </ol>
-    <button class="primary" id="downloadAll">⬇ Descargar todo lo recomendado (unos 2,8 GB)</button>
+    <button class="primary" id="downloadAll">⬇ Descargar todo lo recomendado (la IA y las voces del idioma elegido)</button>
     <p class="hint">Solo se descarga una vez. Mientras tanto puedes seguir usando la app: el portero responde con frases fijas y la voz del ordenador.</p>
   </section>
 
   <form id="form" autocomplete="off">
+    <section>
+      <h2>🌍 Idioma del directo</h2>
+      <select id="lang"></select>
+      <div class="hint">Cambia todo lo que ve y oye el público: los textos de la pantalla, lo que dice el portero (y en qué idioma), las voces, los invitados de relleno y el vídeo resumen. Cada idioma usa sus propias voces: descárgalas más abajo, en «Voces». Estos ajustes siguen en español.</div>
+      <p class="row"><a class="btnlink" href="portero.html">✏️ Editar lo que dice el portero</a> <span class="hint">Su personalidad, los tonos y el escenario, en cada idioma.</span></p>
+    </section>
+
     <section>
       <h2>🎉 La fiesta</h2>
       <label for="host">Anfitrión</label>
@@ -210,7 +217,7 @@
         <option value="openai">Servidor Kokoro / compatible OpenAI (avanzado)</option>
       </select>
       <div id="voiceIntegrated">
-        <p class="hint">El portero habla siempre con su voz; cada persona de la cola recibe al azar una de las otras voces descargadas. Cuantas más descargues, más variedad.</p>
+        <p class="hint">El portero habla siempre con su voz; cada persona de la cola recibe al azar una de las otras voces descargadas <b>del idioma del directo</b>. Cuantas más descargues, más variedad. Se muestran las voces de: <b id="voicesLang">español</b>.</p>
         <div id="voices"></div>
         <div class="row">
           <div class="grow">
@@ -219,7 +226,7 @@
           </div>
           <div id="guardSpeakerBox">
             <label for="guardSpeaker">Hablante</label>
-            <select id="guardSpeaker"><option value="0">Hombre</option><option value="1">Mujer</option></select>
+            <select id="guardSpeaker"></select>
           </div>
         </div>
       </div>
@@ -251,8 +258,14 @@ const post = (url, body = {}) => fetch(url, { method: 'POST', headers: { 'conten
 let data = null;
 let dirty = false;
 
-function partyTitle(host) {
+// Título automático (igual que en el servidor, src/lang) para enseñarlo al escribir
+function partyTitle(host, lang = 'es') {
   const h = (host || '').trim();
+  const art = /^(el|la|los|las|the|le|der|die|das)\s+/i.test(h);
+  const name = h.replace(/^(el|la|los|las|the|le|der|die|das)\s+/i, '');
+  if (lang === 'en') return `${art ? 'The ' : ''}${name}'s Party`;
+  if (lang === 'fr') return /^(el|le)\s+/i.test(h) ? `La fête du ${name}` : /^la\s+/i.test(h) ? `La fête de la ${name}` : `La fête de ${name}`;
+  if (lang === 'de') return `Die Party ${art ? 'vom' : 'von'} ${name}`;
   return /^el\s+/i.test(h) ? `La fiesta del ${h.replace(/^el\s+/i, '')}` : `La fiesta de ${h}`;
 }
 
@@ -317,8 +330,16 @@ function drawModels() {
   for (const key of [...Object.keys(data.models), 'personalizado']) progress('model', key);
 }
 
+// Voz del portero en cada idioma: se edita la del idioma elegido arriba y se guardan todas
+let guards = null;
+const SPEECH = { es: 'es-ES', en: 'en-US', fr: 'fr-FR', de: 'de-DE' };
+const langNow = () => $('lang').value || data.config.lang;
+
 function drawVoices() {
-  $('voices').replaceChildren(...data.voices.map((v) => {
+  const lang = langNow();
+  const list = data.voices.filter((v) => v.lang === lang);
+  $('voicesLang').textContent = (data.langs.find((l) => l.code === lang)?.name || lang).toLowerCase();
+  $('voices').replaceChildren(...list.map((v) => {
     const div = document.createElement('div');
     div.className = 'item';
     const job = jobFor('voice', v.id);
@@ -339,23 +360,32 @@ function drawVoices() {
     div.querySelector('.bar').dataset.bar = `voice:${v.id}`;
     return div;
   }));
-  for (const v of data.voices) progress('voice', v.id);
-  const installed = data.voices.filter((v) => v.installed);
+  for (const v of list) progress('voice', v.id);
+  const installed = list.filter((v) => v.installed);
   const sel = $('guardVoice');
-  const current = data.config.voice.guardVoice;
-  sel.replaceChildren(...(installed.length ? installed : data.voices).map((v) => {
+  sel.replaceChildren(...(installed.length ? installed : list).map((v) => {
     const o = document.createElement('option');
     o.value = v.id;
     o.textContent = v.name + (v.installed ? '' : ' (sin descargar)');
     return o;
   }));
-  sel.value = current;
+  sel.value = guards[lang].voice;
+  if (!sel.value && sel.options.length) sel.value = sel.options[0].value;
   drawSpeaker();
 }
 
 function drawSpeaker() {
   const v = data.voices.find((x) => x.id === $('guardVoice').value);
   $('guardSpeakerBox').classList.toggle('hidden', !v || v.speakers < 2);
+  const names = v?.names ?? [...Array(v?.speakers ?? 1).keys()].map((i) => `Hablante ${i + 1}`);
+  $('guardSpeaker').replaceChildren(...names.map((n, i) => { const o = document.createElement('option'); o.value = String(i); o.textContent = n; return o; }));
+  const lang = langNow();
+  $('guardSpeaker').value = String(guards[lang].voice === v?.id ? guards[lang].speaker : 0);
+}
+
+// Al tocar la voz o el hablante, se apunta para el idioma elegido
+function keepGuard() {
+  guards[langNow()] = { voice: $('guardVoice').value, speaker: Number($('guardSpeaker').value) || 0 };
 }
 
 function drawSetup() {
@@ -376,9 +406,9 @@ function toggles() {
   $('voiceBrowser').classList.toggle('hidden', ve !== 'navegador');
   $('voiceExternal').classList.toggle('hidden', ve !== 'piper' && ve !== 'openai');
   const host = $('host').value || 'el Crack';
-  $('titlePreview').textContent = partyTitle(host);
+  $('titlePreview').textContent = partyTitle(host, $('lang').value || 'es');
   $('clubPreview').textContent = autoClub(host).toUpperCase();
-  $('partyName').placeholder = partyTitle(host);
+  $('partyName').placeholder = partyTitle(host, $('lang').value || 'es');
   $('clubName').placeholder = autoClub(host);
   $('acceptRateV').textContent = $('acceptRate').value;
   $('botsRateV').textContent = $('botsRate').value;
@@ -390,6 +420,9 @@ function toggles() {
 
 function fill() {
   const c = data.config;
+  guards = structuredClone(c.voice.guards);
+  $('lang').replaceChildren(...data.langs.map((l) => { const o = document.createElement('option'); o.value = l.code; o.textContent = l.name; return o; }));
+  $('lang').value = c.lang;
   $('title').textContent = `Ajustes · ${data.party.title}`;
   document.title = `Ajustes · ${data.party.title}`;
   $('host').value = c.host;
@@ -424,7 +457,6 @@ function fill() {
   $('botsMode').value = c.bots.mode;
   $('botsAccept').value = c.bots.acceptRate ?? 30;
   $('voiceEngine').value = c.voice.engine;
-  $('guardSpeaker').value = String(c.voice.guardSpeaker);
   $('speed').value = c.voice.speed;
   $('voiceUrl').value = c.voice.url;
   $('externalVoice').value = c.voice.externalVoice;
@@ -441,6 +473,7 @@ function fill() {
 
 function collect() {
   return {
+    lang: $('lang').value,
     host: $('host').value,
     partyName: $('partyName').value,
     clubName: $('clubName').value,
@@ -465,8 +498,7 @@ function collect() {
     },
     voice: {
       engine: $('voiceEngine').value,
-      guardVoice: $('guardVoice').value,
-      guardSpeaker: Number($('guardSpeaker').value),
+      guards,
       speed: Number($('speed').value),
       url: $('voiceUrl').value,
       externalVoice: $('externalVoice').value,
@@ -482,7 +514,7 @@ async function refresh() {
     drawModels(); drawVoices(); drawSetup(); drawTikTok(data.tiktok); drawAi(data.ai);
     const radio = document.querySelector(`input[name=model][value="${keep.ai.model}"]`);
     if (radio) radio.checked = true;
-    $('guardVoice').value = keep.voice.guardVoice;
+    drawVoices();
   } else fill();
 }
 
@@ -492,8 +524,8 @@ async function testVoice(voice, speaker) {
   if (!r.audio) {
     $('testInfo').textContent = r.error ? `❌ ${r.error}` : 'Sin voz de la app: se usará la del ordenador.';
     $('testInfo').className = r.error ? 'hint bad' : 'hint';
-    const u = new SpeechSynthesisUtterance('Pasa. Hoy el listón está en el suelo y tú lo has pisado con estilo.');
-    u.lang = 'es-ES';
+    const u = new SpeechSynthesisUtterance({ es: 'Pasa. Hoy el listón está en el suelo.', en: 'Get in. Tonight the bar is on the floor.', fr: 'Entre. Ce soir la barre est au ras du sol.', de: 'Rein mit dir. Heute liegt die Latte auf dem Boden.' }[langNow()]);
+    u.lang = SPEECH[langNow()];
     speechSynthesis.speak(u);
     return;
   }
@@ -503,7 +535,13 @@ async function testVoice(voice, speaker) {
 }
 
 $('form').addEventListener('input', () => { dirty = true; $('saved').textContent = ''; toggles(); });
-$('form').addEventListener('change', (e) => { dirty = true; toggles(); if (e.target.id === 'guardVoice') drawSpeaker(); });
+$('form').addEventListener('change', (e) => {
+  dirty = true;
+  toggles();
+  if (e.target.id === 'guardVoice') { drawSpeaker(); keepGuard(); }
+  if (e.target.id === 'guardSpeaker') keepGuard();
+  if (e.target.id === 'lang') drawVoices(); // enseña las voces del idioma nuevo (se guarda al pulsar Guardar)
+});
 $('form').onsubmit = async (e) => {
   e.preventDefault();
   $('save').disabled = true;

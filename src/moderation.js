@@ -1,11 +1,21 @@
 // Primer filtro barato. El nombre y el comentario se muestran y se leen en voz
-// alta en tu directo, así que amplía esta lista a tu gusto. Incluye el nombre del
-// futbolista real para que nadie lo meta en la parodia desde el chat.
+// alta en tu directo, así que amplía esta lista a tu gusto (en Ajustes). Se aplica en todos los idiomas.
+// BLOCKED: trozos que no aparecen dentro de palabras normales. WORDS: palabras completas
+// (porque como trozo saltarían en palabras inocentes: «puta» en «computadora», «viol» en «violín»).
 const BLOCKED = [
-  'puta', 'puto', 'mierda', 'gilipollas', 'subnormal', 'maricon', 'zorra',
-  'nazi', 'hitler', 'violar', 'violacion', 'suicid', 'matate', 'negrata',
+  // español
+  'mierda', 'gilipollas', 'subnormal', 'maricon', 'zorra', 'nazi', 'hitler', 'violar', 'violacion', 'suicid', 'matate', 'negrata',
   'porno', 'onlyfans', 'http', 'www.', '.com', 'cocaina', 'farlopa', 'menor de edad', 'pedofil', 'lamine', 'yamal',
+  // inglés
+  'fuck', 'bitch', 'nigg', 'faggot', 'retard', 'kill yourself', 'cocaine', 'pornhub',
+  // francés
+  'salope', 'connard', 'encule', 'bougnoul', 'pedophile', 'tue-toi',
+  // alemán
+  'scheiss', 'scheiß', 'fotze', 'wichser', 'arschloch', 'schwuchtel', 'vergewaltig', 'kokain', 'kinderschand', 'bring dich um',
 ];
+const WORDS = ['puta', 'puto', 'shit', 'cunt', 'whore', 'slut', 'rape', 'kys', 'fag', 'pute', 'putain', 'nique', 'niquer', 'viol',
+  'negre', 'hure', 'nutte', 'neger', 'porn'];
+const WORD_RE = new RegExp(`(^|[^\\p{L}])(${WORDS.join('|')})(?=$|[^\\p{L}])`, 'u');
 
 export function normalize(text) {
   return String(text).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
@@ -19,7 +29,7 @@ export function setExtraBlocked(text) {
 
 export function isBlocked(text) {
   const t = normalize(text);
-  return BLOCKED.some((w) => t.includes(w)) || extra.some((w) => t.includes(w));
+  return BLOCKED.some((w) => t.includes(w)) || WORD_RE.test(t) || extra.some((w) => t.includes(w));
 }
 
 export function clean(text, max) {
@@ -27,11 +37,12 @@ export function clean(text, max) {
   return Array.from(t).slice(0, max).join('');
 }
 
-// "Yo traigo el hielo", "aporto música", "pongo el coche", "déjame entrar" (solo con FILTER=frases)
-const PITCH = /\b(yo|soy|puedo|podria|se|tengo|quiero|llevo|traigo|aporto|pongo|invito|bailo|canto|cocino|sirvo|dejame|dejadme|dejenme|como|vengo|me traigo)\b/;
+// ¿Parece una propuesta? ("Yo traigo el hielo", "I bring ice"…) Solo con el filtro «solo propuestas».
+// pitch: la expresión del idioma del directo (src/lang); sin ella, la de español.
+const PITCH_ES = /\b(yo|soy|puedo|podria|se|tengo|quiero|llevo|traigo|aporto|pongo|invito|bailo|canto|cocino|sirvo|dejame|dejadme|dejenme|como|vengo|me traigo)\b/;
 
-export function looksLikePitch(text) {
-  return PITCH.test(normalize(text));
+export function looksLikePitch(text, pitch = PITCH_ES) {
+  return pitch.test(normalize(text));
 }
 
 // Texto para leer en voz alta: sin emojis, dibujos con símbolos (ASCII art), emoticonos,

@@ -210,7 +210,9 @@ test('ajustes: se guardan y se vuelven a leer', async () => {
   const b = createConfigStore(dir);
   const c = await b.load();
   assert.equal(c.host, 'Marta');
-  assert.equal(c.voice.guardVoice, 'es_MX-ald-medium');
+  // los ajustes antiguos (una sola voz del portero) pasan a ser la voz del portero en español
+  assert.equal(c.voice.guards.es.voice, 'es_MX-ald-medium');
+  assert.equal(c.voice.guards.en.voice, 'en_US-ryan-medium');
   assert.equal(c.voice.engine, 'integrada');
 });
 
@@ -555,4 +557,72 @@ test('resumen de la noche: gancho, mejores turnos en orden (con un PASA y un FUE
   assert.ok(plan.reduce((s, c) => s + c.use, 0) <= 70);
   // con menos tiempo disponible, se quitan los turnos peor puntuados
   assert.equal(pickMoments(clips, { maxSeconds: 45 }).filter((c) => c.kind === "turn").length, 2);
+});
+
+test('idiomas: el portero habla en el idioma del directo, con sus límites fijos', async () => {
+  const { buildSystemPrompt } = await import('../src/judge.js');
+  const checks = {
+    es: [/Acepta aproximadamente 4 de cada 10/, /en español de España/, /"La fiesta del Crack", el cumpleaños del Crack/],
+    en: [/Accept roughly 4 out of 10/, /ONE sentence in English/, /"The Crack's Party", the Crack's birthday/, /never encourage getting drunk/],
+    fr: [/Accepte environ 4 sur 10/, /UNE phrase en français/, /« La fête du Crack », l’anniversaire du Crack/],
+    de: [/ungefähr 4 von 10/, /EIN Satz auf Deutsch/, /„Die Party vom Crack“, der Geburtstag vom Crack/],
+  };
+  for (const [lang, res] of Object.entries(checks)) {
+    const p = buildSystemPrompt({ lang, ai: { acceptRate: 40 } });
+    for (const re of res) assert.match(p, re, `${lang}: ${re}`);
+    assert.match(p, /"acepta": boolean, "motivo": string, "ofensivo": boolean/); // el formato no cambia
+    assert.doesNotMatch(p, /^#/m, 'las notas no llegan a la IA');
+    assert.doesNotMatch(p, /\{(club|fiesta|cumple|tono|escenario|decoracion)\}/, 'no quedan huecos sin rellenar');
+  }
+  // el texto editado manda sobre el original
+  const p = buildSystemPrompt({ lang: 'en', text: (l, id) => (id === 'portero' ? '# nota\nYou are BOB at {club}. {tono}' : 'Very rude.') });
+  assert.match(p, /^You are BOB at Crack Club\. Very rude\./);
+  assert.match(p, /Accept roughly/);
+});
+
+test('idiomas: textos editables se guardan, mandan y se restauran', async () => {
+  const { createPromptStore, defaultPrompt } = await import('../src/prompts.js');
+  const { mkdtemp } = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'prm-'));
+  const a = createPromptStore(dir);
+  await a.load();
+  assert.equal(a.get('fr', 'portero'), defaultPrompt('fr', 'portero'));
+  await a.save('fr', 'portero', 'Tu es MARCEL.');
+  const b = createPromptStore(dir);
+  await b.load();
+  assert.equal(b.get('fr', 'portero'), 'Tu es MARCEL.');
+  assert.equal(b.list('fr').find((f) => f.id === 'portero').custom, true);
+  await assert.rejects(b.save('fr', 'portero', '# solo notas'), /vacío/);
+  await assert.rejects(b.save('xx', 'portero', 'hola'));
+  await b.reset('fr', 'portero');
+  assert.equal(b.get('fr', 'portero'), defaultPrompt('fr', 'portero'));
+});
+
+test('idiomas: invitados de relleno, filtro y nombres en cada idioma', async () => {
+  const { randomExcuse, randomUsername } = await import('../src/bots.js');
+  const { looksLikePitch, isBlocked } = await import('../src/moderation.js');
+  const { lang } = await import('../src/lang/index.js');
+  const { partyNames, sanitize, merge, DEFAULTS } = await import('../src/config.js');
+  for (const code of ['en', 'fr', 'de']) {
+    const pack = lang(code);
+    for (let i = 0; i < 20; i++) {
+      const e = randomExcuse('buena', code);
+      assert.ok(pack.bots.good.includes(e) || /^(I’m bringing|J’apporte|Ich bringe)/.test(e), `${code}: ${e}`);
+    }
+    assert.ok(pack.bots.lame.includes(randomExcuse('floja', code)));
+    assert.ok(randomUsername(code).length <= 24);
+    assert.equal(Object.keys(pack.ui).length, Object.keys(lang('es').ui).length, `${code}: faltan textos de pantalla`);
+  }
+  assert.ok(looksLikePitch('I bring ice', lang('en').pitch));
+  assert.ok(looksLikePitch("J'apporte les glaçons", lang('fr').pitch));
+  assert.ok(looksLikePitch('Ich bringe Eis mit', lang('de').pitch));
+  assert.ok(!looksLikePitch('lol', lang('en').pitch));
+  // palabras prohibidas en cualquier idioma, sin pillar palabras inocentes
+  assert.ok(isBlocked('what the fuck'));
+  assert.ok(isBlocked('Scheiße!'));
+  assert.ok(!isBlocked('una computadora y un violín'));
+  assert.ok(!isBlocked('unique technique'));
+  assert.equal(partyNames(sanitize(merge(DEFAULTS, { lang: 'de', host: 'Marta' }))).title, 'Die Party von Marta');
 });

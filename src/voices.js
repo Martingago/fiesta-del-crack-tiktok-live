@@ -13,7 +13,7 @@ export function parseVoiceList(text) {
   });
 }
 
-async function discover({ engine, url, fetchFn, listLocal }) {
+async function discover({ engine, url, fetchFn, listLocal, lang }) {
   if (engine === 'integrada') {
     const list = [];
     for (const v of listLocal?.() ?? []) {
@@ -29,7 +29,7 @@ async function discover({ engine, url, fetchFn, listLocal }) {
     ]);
     const list = [];
     for (const [voice, config] of Object.entries(voices)) {
-      if (!voice.startsWith('es_')) continue;
+      if (!voice.startsWith(lang?.voicePrefix ?? 'es_')) continue;
       const map = config.speaker_id_map || {};
       const speakers = Object.values(map).length ? Object.values(map) : (config.num_speakers > 1 ? [...Array(config.num_speakers).keys()] : [null]);
       for (const id of speakers.slice(0, 6)) list.push({ voice, ...(id !== null && { speaker: String(id) }) });
@@ -39,12 +39,13 @@ async function discover({ engine, url, fetchFn, listLocal }) {
   if (engine === 'openai') {
     const data = await fetchFn(`${base}/v1/audio/voices`).then((r) => r.json());
     const names = (data.voices || []).map((v) => (typeof v === 'string' ? v : v.id || v.name));
-    return { list: names.filter((n) => /^e[fm]_/.test(n)).map((voice) => ({ voice })), defaultVoice: null };
+    const re = lang ? lang.kokoro : /^e[fm]_/;
+    return { list: re ? names.filter((n) => re.test(n)).map((voice) => ({ voice })) : [], defaultVoice: null };
   }
   return { list: [], defaultVoice: null };
 }
 
-export function createVoicePool({ engine, url, guardVoice, guardSpeaker, manual, listLocal, fetchFn = fetch, refreshMs = 60000 }) {
+export function createVoicePool({ engine, url, guardVoice, guardSpeaker, manual, listLocal, lang = null, fetchFn = fetch, refreshMs = 60000 }) {
   let pool = [];
   let loadedAt = 0;
   let warned = false;
@@ -55,7 +56,7 @@ export function createVoicePool({ engine, url, guardVoice, guardSpeaker, manual,
     let defaultVoice = null;
     if (!list.length && engine !== 'navegador') {
       try {
-        ({ list, defaultVoice } = await discover({ engine, url, fetchFn, listLocal }));
+        ({ list, defaultVoice } = await discover({ engine, url, fetchFn, listLocal, lang }));
       } catch {
         list = [];
       }

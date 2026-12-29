@@ -64,7 +64,7 @@ function run(bin, args, cwd) {
 const FONTS = ['C:\\Windows\\Fonts\\seguibl.ttf', 'C:\\Windows\\Fonts\\arialbd.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
   '/System/Library/Fonts/Supplemental/Arial Bold.ttf', '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf'];
 
-export function createClips({ dataDir, outDir, emit = () => {}, title = () => 'La fiesta del Crack', handle = () => '' }) {
+export function createClips({ dataDir, outDir, emit = () => {}, title = () => 'La fiesta del Crack', handle = () => '', texts = () => null }) {
   const rawRoot = path.join(dataDir, 'clips');
   const session = stamp();
   let n = 0;
@@ -163,10 +163,11 @@ export function createClips({ dataDir, outDir, emit = () => {}, title = () => 'L
       const seg = `parte-${pad(i)}.mp4`;
       const text = [];
       // título sobre el primer momento y despedida sobre el último (líneas cortas que caben a lo ancho)
-      if (font && i === 0) text.push(...await lines(['LO MEJOR DE', `LA NOCHE ${round}`, title()], 'h*0.62', "lt(t,3)", 't'));
+      const T = texts() ?? { best: (n) => ['LO MEJOR DE', `LA NOCHE ${n}`], every: ['CADA NOCHE', 'EN DIRECTO'] };
+      if (font && i === 0) text.push(...await lines([...T.best(round), title()], 'h*0.62', "lt(t,3)", 't'));
       if (font && i === plan.length - 1) {
         const h = handle();
-        text.push(...await lines(['CADA NOCHE', 'EN DIRECTO', h ? `@${h}` : title()], 'h*0.62', `gte(t,${Math.max(0, c.use - 3.5)})`, 'f'));
+        text.push(...await lines([...T.every, h ? `@${h}` : title()], 'h*0.62', `gte(t,${Math.max(0, c.use - 3.5)})`, 'f'));
       }
       const fadeOut = i === plan.length - 1;
       await encode(c, [VF, ...text].join(','), seg, fadeOut);
@@ -186,8 +187,8 @@ export function createClips({ dataDir, outDir, emit = () => {}, title = () => 'L
 
     // 3) textos para la publicación
     const best = plan.filter((c) => c.kind === 'turn');
-    const caption = [`Lo mejor de la noche ${round} en ${title()} 🎉`, '', ...best.map((c) => `${c.accept ? '✅' : '🚫'} «${c.comment}» → ${c.reason}`), '',
-      '¿Tú qué aportarías para entrar? Te esperamos en el próximo directo 👇', '', '#tiktoklive #directo #humor #fiesta #juego'].join('\n');
+    const said = best.map((c) => `${c.accept ? '✅' : '🚫'} «${c.comment}» → ${c.reason}`);
+    const caption = texts()?.caption ? texts().caption({ n: round, title: title(), lines: said }) : [`Lo mejor de la noche ${round} en ${title()} 🎉`, '', ...said].join('\n');
     await writeFile(path.join(out, 'texto para la publicación.txt'), caption);
 
     // 4) limpieza: las grabaciones en bruto de esa noche ya no hacen falta

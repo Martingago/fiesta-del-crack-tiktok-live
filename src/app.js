@@ -13,10 +13,12 @@ import { createClips } from './clips.js';
 import { clean, setExtraBlocked } from './moderation.js';
 import { createVoicePool } from './voices.js';
 import { createConfigStore, partyNames } from './config.js';
-import { createAssets, MODELS, VOICES, RECOMMENDED_VOICES } from './assets.js';
+import { createAssets, MODELS, VOICES, RECOMMENDED } from './assets.js';
+import { lang as langPack, LANGS } from './lang/index.js';
+import { createPromptStore, ALL_FILES } from './prompts.js';
 import { createLocalTts } from './tts-local.js';
 import { createLocalLlm } from './llm-local.js';
-import { createBots } from './bots.js';
+import { createBots, randomUsername } from './bots.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.ico': 'image/x-icon', '.svg': 'image/svg+xml' };
@@ -58,6 +60,11 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
   await startLog(dataDir);
   const store = createConfigStore(dataDir);
   await store.load();
+  // Textos del portero editables por idioma (página «Portero»)
+  const prompts = createPromptStore(dataDir);
+  await prompts.load();
+  const pack = () => langPack(store.get().lang);
+  const env = () => 'mansion';
 
   // ---------- eventos hacia las páginas (escena, panel, ajustes) ----------
   const clients = new Set();
@@ -79,7 +86,8 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
   const party = () => {
     const c = store.get();
     const { title, club, sign } = partyNames(c);
-    return { host: c.host, title, club, sign, capacity: c.capacity, audio: c.audio, record: c.clips.enabled };
+    const p = langPack(c.lang);
+    return { host: c.host, title, club, sign, capacity: c.capacity, audio: c.audio, record: c.clips.enabled, lang: p.code, speech: p.speech, ui: p.ui };
   };
 
   // ---------- servicios (se rehacen cuando cambian los ajustes) ----------
@@ -93,7 +101,7 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
   const localTts = createLocalTts({ voicesDir: assets.voicesDir });
   const svc = { judge: null, speak: null, voices: null, llm: null, tiktok: null, modelPath: null };
 
-  const noModelJudge = createJudge({ complete: async () => { throw new Error('IA sin modelo: descárgalo en Ajustes'); } });
+  const noModelJudge = createJudge({ complete: async () => { throw new Error('IA sin modelo: descárgalo en Ajustes'); }, context: () => ({ lang: store.get().lang, env: env() }) });
 
   async function applyAi(force = false) {
     const c = store.get();
@@ -102,9 +110,10 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
     svc.aiKey = key;
     await svc.llm?.dispose();
     svc.llm = null;
-    const system = () => buildSystemPrompt({ ...store.get(), hype: game.hypeActive() ? game.hypeCfg : null });
+    const system = () => buildSystemPrompt({ ...store.get(), hype: game.hypeActive() ? game.hypeCfg : null, env: env(), text: prompts.get });
+    const context = () => ({ lang: store.get().lang, env: env() });
     if (c.ai.engine === 'ollama') {
-      svc.judge = createJudge({ url: c.ai.ollamaUrl, model: c.ai.ollamaModel, system });
+      svc.judge = createJudge({ url: c.ai.ollamaUrl, model: c.ai.ollamaModel, system, context });
       setAi({ state: 'lista', detail: `Ollama (${c.ai.ollamaModel})` });
       return;
     }
@@ -118,16 +127,19 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
     svc.modelPath = modelPath;
     svc.llm = createLocalLlm({ modelPath, onStatus: setAi });
     // La primera respuesta puede incluir la carga del modelo: margen amplio
-    svc.judge = createJudge({ complete: svc.llm.complete, timeoutMs: 90000, system });
+    svc.judge = createJudge({ complete: svc.llm.complete, timeoutMs: 90000, system, context });
   }
 
   function applyVoice() {
     const c = store.get().voice;
-    const installed = assets.installedVoices();
-    let guardVoice = c.engine === 'integrada' ? c.guardVoice : c.externalVoice;
-    let guardSpeaker = c.engine === 'integrada' ? c.guardSpeaker : undefined;
+    const lang = store.get().lang;
+    // solo voces del idioma del directo: una voz española leyendo inglés suena fatal
+    const installed = assets.installedVoices(lang);
+    const g = c.guards[lang];
+    let guardVoice = c.engine === 'integrada' ? g.voice : c.externalVoice;
+    let guardSpeaker = c.engine === 'integrada' ? g.speaker : undefined;
     if (c.engine === 'integrada' && !installed.some((v) => v.id === guardVoice)) {
-      guardVoice = installed[0]?.id; // si la voz elegida no está descargada, usa la primera que haya
+      guardVoice = installed[0]?.id; // si la elegida no está descargada, la primera de ese idioma (sin ninguna: voz del navegador)
       guardSpeaker = 0;
     }
     const url = c.url || (c.engine === 'openai' ? 'http://127.0.0.1:8880' : c.engine === 'piper' ? 'http://127.0.0.1:5001' : '');
@@ -138,7 +150,8 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
       guardVoice,
       guardSpeaker,
       manual: c.candidateVoices.length ? c.candidateVoices : undefined,
-      listLocal: () => assets.installedVoices(),
+      listLocal: () => assets.installedVoices(lang),
+      lang: langPack(lang),
     });
     svc.voices.refresh();
   }
@@ -182,6 +195,7 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
     game.bots = c.bots;
     game.vip = c.vip;
     game.hypeCfg = c.hype;
+    game.lang = c.lang;
     game.emitHype(true);
     setExtraBlocked(c.extraBlocked);
     applyVoice();
@@ -212,6 +226,7 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
   game.allowRepeat = store.get().allowRepeat;
   game.vip = store.get().vip;
   game.hypeCfg = store.get().hype;
+  game.lang = store.get().lang;
 
   // Invitados de relleno (🤖) cuando hay poca gente en el directo
   const bots = createBots({ game, getConfig: () => store.get().bots });
@@ -223,6 +238,7 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
     emit,
     title: () => party().title,
     handle: () => store.get().tiktok.user,
+    texts: () => pack().summary,
   });
 
   // Si se pierde TikTok por el límite de Euler Stream, llega la policía y termina la noche
@@ -232,13 +248,13 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
     if (Date.now() - lastLimitLaunch < 120000) return false;
     lastLimitLaunch = Date.now();
     console.warn(`[juego] sin conexión con TikTok${info.simulated ? ' (simulado)' : ''}: ¡redada policial!`);
-    game.requestLaunch('¡Los vecinos han llamado a la policía!');
+    game.requestLaunch(pack().raid);
     return true;
   }
 
   function setupStatus() {
-    const installed = assets.installedVoices();
     const c = store.get();
+    const installed = assets.installedVoices(c.lang);
     return {
       aiReady: c.ai.engine === 'ollama' || Boolean(svc.modelPath),
       voicesReady: c.voice.engine !== 'integrada' || installed.length > 0,
@@ -253,7 +269,8 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
       party: party(),
       models: MODELS,
       voices: VOICES.map((v) => ({ ...v, installed: installed.has(v.id) })),
-      recommendedVoices: RECOMMENDED_VOICES,
+      recommendedVoices: RECOMMENDED[store.get().lang],
+      langs: Object.values(LANGS).map((l) => ({ code: l.code, name: l.name })),
       ai: aiStatus,
       tiktok: tiktokStatus,
       jobs: assets.jobs(),
@@ -267,6 +284,15 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
   const getRoutes = {
     '/api/config': () => fullConfig(),
     '/api/party': () => party(),
+    // Textos del portero (página «Portero»)
+    '/api/prompts': (q) => {
+      const l = LANGS[q.get('lang')] ? q.get('lang') : store.get().lang;
+      return { lang: l, files: prompts.list(l), langs: Object.values(LANGS).map((x) => ({ code: x.code, name: x.name })), current: store.get().lang };
+    },
+    '/api/prompt-preview': (q) => {
+      const l = LANGS[q.get('lang')] ? q.get('lang') : store.get().lang;
+      return { text: buildSystemPrompt({ ...store.get(), lang: l, env: env(), text: prompts.get }) };
+    },
     '/api/resumenes': () => ({ list: clips.list(), busy: clips.busy(), folder: clips.outDir, enabled: store.get().clips.enabled }),
   };
 
@@ -284,6 +310,18 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
     '/api/remove': (b) => game.remove(Number(b.id)),
     '/api/launch': () => game.requestLaunch(),
     '/api/simulate-limit': () => onLimit({ simulated: true }),
+    '/api/prompt': async (b) => {
+      try {
+        await prompts.save(String(b.lang), String(b.id), String(b.text ?? ''));
+        return true;
+      } catch (err) {
+        return { ok: false, error: err.message };
+      }
+    },
+    '/api/prompt-reset': async (b) => {
+      await prompts.reset(String(b.lang), String(b.id));
+      return { text: prompts.get(String(b.lang), String(b.id)) };
+    },
     // Monta ahora el resumen de una noche (por defecto la que está en curso)
     '/api/resumen': (b) => {
       if (!store.get().clips.enabled) return { ok: false, error: 'La grabación de resúmenes está desactivada en Ajustes' };
@@ -349,7 +387,7 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
         if (c.ai.engine === 'integrada' && !svc.modelPath) {
           await assets.downloadModel(c.ai.model, assets.modelUri(c.ai));
         }
-        for (const id of RECOMMENDED_VOICES) {
+        for (const id of RECOMMENDED[c.lang]) {
           if (!assets.installedVoices().some((v) => v.id === id)) await assets.downloadVoice(id);
         }
       })();
@@ -362,7 +400,7 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
     },
     // Probar una voz desde Ajustes: la del portero o cualquier otra
     '/api/say': async (b) => {
-      const text = clean(b.text, 200) || 'Pasa. Hoy el listón está en el suelo y tú lo has pisado con estilo.';
+      const text = clean(b.text, 200) || pack().yes[0];
       const r = await svc.speak.synth(text, b.voice ? { voice: String(b.voice), speaker: b.speaker ?? 0 } : {});
       return { ...svc.speak.info, audio: r?.audio ?? null, ms: r?.ms ?? null, seconds: r?.seconds ?? null, error: r ? null : svc.speak.lastError };
     },
@@ -383,7 +421,7 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
 
     if (req.method === 'GET' && getRoutes[pathname]) {
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-      return res.end(JSON.stringify(await getRoutes[pathname]()));
+      return res.end(JSON.stringify(await getRoutes[pathname](new URL(req.url, 'http://localhost').searchParams)));
     }
 
     // Grabación de un momento (vídeo webm de la pantalla del directo)
@@ -412,7 +450,7 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
       let body = '';
       for await (const chunk of req) {
         body += chunk;
-        if (body.length > 20000) return res.writeHead(413).end();
+        if (body.length > 60000) return res.writeHead(413).end();
       }
       try {
         const result = await actions[pathname](JSON.parse(body || '{}'));
@@ -457,7 +495,9 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
     let i = 0;
     const feed = () => {
       const n = i++;
-      game.addComment({ userId: `demo${n}`, name: DEMO_NAMES[n % DEMO_NAMES.length], comment: DEMO_LINES[(n * 5) % DEMO_LINES.length] });
+      const es = store.get().lang === 'es';
+      const lines = es ? DEMO_LINES : [...pack().bots.good, ...pack().bots.lame];
+      game.addComment({ userId: `demo${n}`, name: es ? DEMO_NAMES[n % DEMO_NAMES.length] : randomUsername(store.get().lang), comment: lines[(n * 5) % lines.length] });
     };
     for (let k = 0; k < 8; k++) feed();
     demoTimer = setInterval(() => game.queue.length < 10 && feed(), 3500);

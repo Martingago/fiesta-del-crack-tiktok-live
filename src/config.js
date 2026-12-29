@@ -2,8 +2,10 @@
 // (en la app de escritorio, %APPDATA%\La fiesta del Crack). Se edita desde /ajustes.html.
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
 import path from 'node:path';
+import { lang as langPack, LANG_CODES } from './lang/index.js';
 
 export const DEFAULTS = {
+  lang: 'es',                // idioma del directo: es | en | fr | de (pantalla, portero, voces, invitados de relleno)
   host: 'el Crack',          // anfitrión: el cumpleañero ("el Crack", "Marta")
   partyName: '',             // título de la fiesta; vacío = automático ("La fiesta del Crack")
   clubName: '',              // cartel de neón del club; vacío = automático ("CRACK CLUB")
@@ -29,8 +31,13 @@ export const DEFAULTS = {
   },
   voice: {
     engine: 'integrada',     // integrada | navegador | piper | openai
-    guardVoice: 'es_ES-davefx-medium',
-    guardSpeaker: 0,
+    // voz del portero en cada idioma (las de los invitados salen de las voces descargadas de ese idioma)
+    guards: {
+      es: { voice: 'es_ES-davefx-medium', speaker: 0 },
+      en: { voice: 'en_US-ryan-medium', speaker: 0 },
+      fr: { voice: 'fr_FR-upmc-medium', speaker: 1 },
+      de: { voice: 'de_DE-thorsten-medium', speaker: 0 },
+    },
     speed: 1,
     url: '',                 // para piper/openai externos
     externalVoice: '',
@@ -59,6 +66,7 @@ const num = (v, min, max, def) => {
 export function sanitize(c) {
   const d = DEFAULTS;
   return {
+    lang: LANG_CODES.includes(c.lang) ? c.lang : d.lang,
     host: str(c.host, 40) || d.host,
     partyName: str(c.partyName, 50),
     clubName: str(c.clubName, 22),
@@ -102,8 +110,10 @@ export function sanitize(c) {
     },
     voice: {
       engine: ['integrada', 'navegador', 'piper', 'openai'].includes(c.voice?.engine) ? c.voice.engine : d.voice.engine,
-      guardVoice: str(c.voice?.guardVoice, 100) || d.voice.guardVoice,
-      guardSpeaker: Math.round(num(c.voice?.guardSpeaker, 0, 999, 0)),
+      guards: Object.fromEntries(LANG_CODES.map((l) => [l, {
+        voice: str(c.voice?.guards?.[l]?.voice, 100) || d.voice.guards[l].voice,
+        speaker: Math.round(num(c.voice?.guards?.[l]?.speaker, 0, 999, 0)),
+      }])),
       speed: num(c.voice?.speed, 0.5, 2, 1),
       url: str(c.voice?.url, 200),
       externalVoice: str(c.voice?.externalVoice, 100),
@@ -112,23 +122,21 @@ export function sanitize(c) {
   };
 }
 
-// "el Crack" -> "La fiesta del Crack"; "Marta" -> "La fiesta de Marta"
-export function partyTitle(host) {
-  const h = String(host || '').trim();
-  if (/^el\s+/i.test(h)) return `La fiesta del ${h.replace(/^el\s+/i, '')}`;
-  return `La fiesta de ${h}`;
+// Título automático en el idioma del directo: "La fiesta del Crack", "The Crack's Party", "La fête du Crack"…
+export function partyTitle(host, lang = 'es') {
+  return langPack(lang).title(host);
 }
 
 // Nombres que se usan en pantalla y en el portero: los escritos en Ajustes o, si están vacíos, los automáticos
 export function partyNames(c) {
-  const title = String(c?.partyName || '').trim() || partyTitle(c?.host);
+  const title = String(c?.partyName || '').trim() || partyTitle(c?.host, c?.lang);
   const club = String(c?.clubName || '').trim() || autoClub(c?.host);
   return { title, club, sign: club.toUpperCase() };
 }
 
 // "el Crack" -> "Crack Club"
 function autoClub(host) {
-  const name = String(host || '').trim().replace(/^(el|la|los|las)\s+/i, '');
+  const name = String(host || '').trim().replace(/^(el|la|los|las|the|le|les|der|die|das)\s+/i, '');
   return `${Array.from(name).slice(0, 12).join('').trim()} Club`;
 }
 
@@ -136,6 +144,17 @@ function autoClub(host) {
 export function signText(host) {
   const name = String(host || '').trim().replace(/^(el|la|los|las)\s+/i, '').toUpperCase();
   return `${Array.from(name).slice(0, 12).join('')} CLUB`;
+}
+
+// Ajustes de versiones anteriores: la voz del portero era una sola (en español)
+export function migrate(raw) {
+  const c = structuredClone(raw ?? {});
+  if (c.voice && (c.voice.guardVoice || c.voice.guardSpeaker != null)) {
+    c.voice.guards = { ...c.voice.guards, es: { voice: c.voice.guardVoice, speaker: c.voice.guardSpeaker ?? 0, ...c.voice.guards?.es } };
+    delete c.voice.guardVoice;
+    delete c.voice.guardSpeaker;
+  }
+  return c;
 }
 
 export function createConfigStore(dataDir) {
@@ -146,14 +165,14 @@ export function createConfigStore(dataDir) {
     get: () => current,
     async load() {
       try {
-        current = sanitize(merge(DEFAULTS, JSON.parse(await readFile(file, 'utf8'))));
+        current = sanitize(merge(DEFAULTS, migrate(JSON.parse(await readFile(file, 'utf8')))));
       } catch {
         current = structuredClone(DEFAULTS);
       }
       return current;
     },
     async save(patch) {
-      current = sanitize(merge(current, patch));
+      current = sanitize(merge(current, migrate(patch)));
       await mkdir(dataDir, { recursive: true });
       await writeFile(`${file}.tmp`, JSON.stringify(current, null, 2));
       await rename(`${file}.tmp`, file);

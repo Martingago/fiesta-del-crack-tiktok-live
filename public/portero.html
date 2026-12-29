@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Portero · textos</title>
+<style>
+  :root { --bg: #14111f; --card: #1f1a30; --line: #2f2846; --text: #eeeaf6; --muted: #a59fbd; --accent: #ff2bd6; --ok: #3ddc84; --warn: #ffb02e; --bad: #ff5a5a; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, "Segoe UI", sans-serif; margin: 0; background: var(--bg); color: var(--text); }
+  main { max-width: 900px; margin: 0 auto; padding: 20px 16px 40px; }
+  h1 { font-size: 24px; margin: 4px 0 2px; }
+  h2 { font-size: 18px; margin: 0 0 12px; }
+  .sub { color: var(--muted); margin: 0 0 18px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin: 14px 0; }
+  label { display: block; margin: 12px 0 4px; font-weight: 600; }
+  .hint { color: var(--muted); font-size: 13px; font-weight: 400; margin-top: 3px; }
+  select, textarea { width: 100%; padding: 10px 12px; border-radius: 9px; border: 1px solid var(--line); background: #120f1d; color: var(--text); font: inherit; }
+  textarea { min-height: 340px; resize: vertical; font-family: ui-monospace, Consolas, monospace; font-size: 14px; line-height: 1.5; }
+  textarea[readonly] { min-height: 260px; color: #cfc6ea; }
+  button { font: inherit; padding: 9px 14px; border-radius: 9px; border: 0; background: #3a3358; color: #fff; cursor: pointer; }
+  button:hover { filter: brightness(1.15); }
+  button.primary { background: var(--accent); font-weight: 700; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .grow { flex: 1; min-width: 180px; }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; }
+  .tabs button { background: #2a2440; }
+  .tabs button.on { background: var(--accent); }
+  .tabs button .dot { color: var(--warn); }
+  .ok { color: var(--ok); } .bad { color: var(--bad); }
+  code { background: #120f1d; padding: 2px 6px; border-radius: 5px; }
+  a { color: #8fd6ff; }
+</style>
+</head>
+<body>
+<main>
+  <div class="row"><h1 class="grow">✏️ Lo que dice el portero</h1><a href="ajustes.html">← Ajustes</a> <a href="control.html">Panel</a></div>
+  <p class="sub">Aquí cambias la personalidad del portero sin tocar el programa. Cada idioma tiene sus propios textos. Los cambios se aplican a la siguiente persona de la cola.</p>
+
+  <section>
+    <div class="row">
+      <div class="grow">
+        <label for="lang">Idioma</label>
+        <select id="lang"></select>
+      </div>
+    </div>
+    <div class="tabs" id="tabs"></div>
+    <label for="text" id="textLabel">Texto</label>
+    <textarea id="text" spellcheck="false"></textarea>
+    <p class="hint">Las líneas que empiezan por <code>#</code> son notas para ti y no se envían a la IA. Huecos que rellena la app:
+      <code>{club}</code> <code>{fiesta}</code> <code>{cumple}</code> <code>{anfitrion}</code> en el texto del portero, y ahí mismo <code>{tono}</code>, <code>{escenario}</code> y <code>{decoracion}</code> meten los otros textos.</p>
+    <p class="row">
+      <button class="primary" id="save">Guardar</button>
+      <button id="reset">Restaurar el original</button>
+      <span id="status" class="hint"></span>
+    </p>
+  </section>
+
+  <section>
+    <h2>Lo que la app añade siempre (no se puede editar)</h2>
+    <p class="hint">El formato de la respuesta (para que la app entienda al portero) y los límites para no tener problemas en TikTok: nada sexual, ni drogas, ni burlas de quién es nadie, etc. Así, aunque te equivoques editando, el juego sigue funcionando y el directo sigue siendo seguro.</p>
+    <p class="row"><button id="preview">👁 Ver el texto completo que recibe la IA</button></p>
+    <textarea id="full" readonly class="hidden" style="display:none"></textarea>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const post = (url, body) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
+let files = [];
+let current = null;
+let dirty = false;
+
+async function load(lang) {
+  const data = await (await fetch(`/api/prompts${lang ? `?lang=${lang}` : ''}`)).json();
+  if (!$('lang').options.length) {
+    $('lang').replaceChildren(...data.langs.map((l) => { const o = document.createElement('option'); o.value = l.code; o.textContent = l.name + (l.code === data.current ? ' (el del directo)' : ''); return o; }));
+  }
+  $('lang').value = data.lang;
+  document.documentElement.lang = data.lang;
+  files = data.files;
+  drawTabs();
+  show(current && files.some((f) => f.id === current) ? current : files[0].id);
+}
+
+function drawTabs() {
+  $('tabs').replaceChildren(...files.map((f) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = f.label;
+    if (f.custom) { const d = document.createElement('span'); d.className = 'dot'; d.textContent = ' ●'; d.title = 'Editado por ti'; b.append(d); }
+    b.classList.toggle('on', f.id === current);
+    b.onclick = () => {
+      if (dirty && !confirm('Tienes cambios sin guardar en este texto. ¿Descartarlos?')) return;
+      show(f.id);
+    };
+    return b;
+  }));
+}
+
+function show(id) {
+  current = id;
+  const f = files.find((x) => x.id === id);
+  $('text').value = f.text;
+  $('textLabel').textContent = `${f.label}${f.custom ? ' · editado por ti' : ' · original'}`;
+  $('status').textContent = '';
+  dirty = false;
+  drawTabs();
+}
+
+$('text').addEventListener('input', () => { dirty = true; $('status').textContent = 'Sin guardar'; $('status').className = 'hint'; });
+$('lang').onchange = () => {
+  if (dirty && !confirm('Tienes cambios sin guardar. ¿Descartarlos?')) { $('lang').value = document.documentElement.lang; return; }
+  dirty = false;
+  load($('lang').value);
+};
+$('save').onclick = async () => {
+  const r = await post('/api/prompt', { lang: $('lang').value, id: current, text: $('text').value });
+  if (r.ok === false) { $('status').textContent = `❌ ${r.error}`; $('status').className = 'hint bad'; return; }
+  dirty = false;
+  await load($('lang').value);
+  $('status').textContent = '✅ Guardado. Se usa desde la próxima persona.';
+  $('status').className = 'hint ok';
+};
+$('reset').onclick = async () => {
+  if (!confirm('¿Volver al texto original? Se borrará tu versión de este texto.')) return;
+  await post('/api/prompt-reset', { lang: $('lang').value, id: current });
+  dirty = false;
+  await load($('lang').value);
+  $('status').textContent = 'Restaurado el original.';
+  $('status').className = 'hint';
+};
+$('preview').onclick = async () => {
+  const r = await (await fetch(`/api/prompt-preview?lang=${$('lang').value}`)).json();
+  $('full').style.display = '';
+  $('full').value = r.text;
+  if (dirty) $('full').value = '(Lo que ves es lo GUARDADO; guarda para ver tus últimos cambios)\n\n' + r.text;
+};
+addEventListener('beforeunload', (e) => { if (dirty) e.preventDefault(); });
+load();
+</script>
+</body>
+</html>
