@@ -1,0 +1,75 @@
+{
+  "name": "fiesta-del-crack",
+  "version": "1.0.0",
+  "description": "Juego para directos de TikTok: convence al portero para entrar en la fiesta",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "web": "node server.js",
+    "demo": "node server.js --demo",
+    "test": "node --test test/game.test.js",
+    "bench": "node scripts/bench.js",
+    "tiktok": "node scripts/tiktok-test.js",
+    "dist": "electron-builder --win --x64"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "productName": "La fiesta del Crack",
+  "main": "electron/main.cjs",
+  "license": "AGPL-3.0-only",
+  "dependencies": {
+    "node-llama-cpp": "^3.18.1",
+    "sherpa-onnx-node": "^1.12.23",
+    "tiktok-live-connector": "^2.6.0"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "es.fiestadelcrack.app",
+    "productName": "La fiesta del Crack",
+    "executableName": "LaFiestaDelCrack",
+    "copyright": "Código abierto (AGPL-3.0)",
+    "asar": false,
+    "npmRebuild": false,
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "electron/**",
+      "src/**",
+      "public/**",
+      "build/icon.png",
+      "package.json",
+      "README.md",
+      "LICENSE",
+      "!node_modules/@node-llama-cpp/*cuda*/**",
+      "!node_modules/node-llama-cpp/llama/localBuilds/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "La fiesta del Crack",
+      "artifactName": "LaFiestaDelCrack-Setup-${version}.exe",
+      "deleteAppDataOnUninstall": false
+    }
+  }
+}

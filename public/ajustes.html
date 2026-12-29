@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ajustes</title>
+<style>
+  :root { --bg: #14111f; --card: #1f1a30; --line: #2f2846; --text: #eeeaf6; --muted: #a59fbd; --accent: #ff2bd6; --ok: #3ddc84; --warn: #ffb02e; --bad: #ff5a5a; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, "Segoe UI", sans-serif; margin: 0; background: var(--bg); color: var(--text); }
+  main { max-width: 760px; margin: 0 auto; padding: 20px 16px 110px; }
+  h1 { font-size: 24px; margin: 4px 0 2px; }
+  h2 { font-size: 18px; margin: 0 0 12px; }
+  .sub { color: var(--muted); margin: 0 0 18px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin: 14px 0; }
+  label { display: block; margin: 12px 0 4px; font-weight: 600; }
+  .hint { color: var(--muted); font-size: 13px; font-weight: 400; margin-top: 3px; }
+  input[type=text], input[type=number], input[type=password], input[type=url], select, textarea {
+    width: 100%; padding: 10px 12px; border-radius: 9px; border: 1px solid var(--line); background: #120f1d; color: var(--text); font: inherit; }
+  textarea { min-height: 60px; resize: vertical; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .check { display: flex; gap: 10px; align-items: center; font-weight: 600; margin-top: 12px; }
+  .check input { width: 18px; height: 18px; accent-color: var(--accent); }
+  button { font: inherit; padding: 9px 14px; border-radius: 9px; border: 0; background: #3a3358; color: #fff; cursor: pointer; }
+  button:hover { filter: brightness(1.15); }
+  button.primary { background: var(--accent); color: #fff; font-weight: 700; }
+  button.small { padding: 5px 10px; font-size: 14px; }
+  button:disabled { opacity: .5; cursor: default; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .grow { flex: 1; min-width: 160px; }
+  .pill { display: inline-block; padding: 3px 10px; border-radius: 99px; font-size: 13px; font-weight: 700; background: #2c2640; }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  .item { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .item:last-child { border-bottom: 0; }
+  .item .name { flex: 1; min-width: 180px; }
+  .bar { height: 8px; border-radius: 9px; background: #120f1d; overflow: hidden; width: 100%; margin-top: 6px; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+  #setup { border-color: var(--accent); background: linear-gradient(135deg, #2a1640, #1f1a30); }
+  #setup ol { margin: 6px 0 12px; padding-left: 22px; }
+  #setup li { margin: 6px 0; }
+  .hidden { display: none !important; }
+  footer { position: fixed; left: 0; right: 0; bottom: 0; background: #0d0b15ee; border-top: 1px solid var(--line); padding: 12px 16px; }
+  footer .row { max-width: 760px; margin: 0 auto; }
+  #saved { color: var(--ok); font-weight: 600; }
+  a { color: #8fd6ff; }
+  code { background: #120f1d; padding: 2px 6px; border-radius: 5px; user-select: all; }
+</style>
+</head>
+<body>
+<main>
+  <div class="row"><h1 id="title" class="grow">Ajustes</h1><a href="control.html">← Volver al panel</a></div>
+  <p class="sub">Todo se guarda al pulsar <b>Guardar</b> y se aplica al momento, sin reiniciar.</p>
+
+  <section id="setup" class="hidden">
+    <h2>👋 Primeros pasos</h2>
+    <ol>
+      <li id="stepAi">Descargar la IA del portero</li>
+      <li id="stepVoices">Descargar las voces</li>
+      <li id="stepTiktok">Poner tu usuario de TikTok (más abajo)</li>
+    </ol>
+    <button class="primary" id="downloadAll">⬇ Descargar todo lo recomendado (unos 2,8 GB)</button>
+    <p class="hint">Solo se descarga una vez. Mientras tanto puedes seguir usando la app: el portero responde con frases fijas y la voz del ordenador.</p>
+  </section>
+
+  <form id="form" autocomplete="off">
+    <section>
+      <h2>🎉 La fiesta</h2>
+      <label for="host">Anfitrión</label>
+      <input type="text" id="host" maxlength="40" placeholder="el Crack">
+      <div class="hint">El título será «<span id="titlePreview">La fiesta del Crack</span>». Escribe «el …» para que diga «del …».</div>
+      <div class="row">
+        <div class="grow">
+          <label for="capacity">Aforo (invitados por noche)</label>
+          <input type="number" id="capacity" min="1" max="1000">
+        </div>
+        <div class="grow">
+          <label for="filter">Comentarios que entran en la cola</label>
+          <select id="filter">
+            <option value="todo">Todos (cuanto más bizarro, mejor)</option>
+            <option value="frases">Solo propuestas («yo traigo…», «pongo…»)</option>
+          </select>
+        </div>
+      </div>
+      <label class="check"><input type="checkbox" id="launchOnLimit"> Si se corta la conexión con TikTok, llega la policía y termina la noche</label>
+      <label for="extraBlocked">Palabras prohibidas extra</label>
+      <textarea id="extraBlocked" placeholder="separadas por comas: palabra1, palabra2"></textarea>
+      <div class="hint">Los comentarios o nombres que las contengan no salen en pantalla. Ya hay una lista básica de insultos y enlaces.</div>
+    </section>
+
+    <section>
+      <h2>📱 TikTok</h2>
+      <label for="tiktokUser">Tu usuario de TikTok</label>
+      <input type="text" id="tiktokUser" placeholder="@tu_usuario">
+      <div class="hint">Debe estar en directo para que lleguen comentarios. Si no está en directo, la app espera y reintenta sola.</div>
+      <p class="row">Estado: <span class="pill" id="ttState">—</span> <span class="hint" id="ttInfo"></span> <button type="button" class="small" id="reconnect">Reconectar</button></p>
+      <details>
+        <summary class="hint">Opciones avanzadas</summary>
+        <label for="tiktokKey">Clave de Euler Stream (opcional)</label>
+        <input type="password" id="tiktokKey" placeholder="déjalo vacío si no tienes">
+        <div class="hint">Sin clave, el límite de conexiones va por tu conexión a internet. Con una clave gratuita de <a href="https://www.eulerstream.com" target="_blank">eulerstream.com</a> va por tu cuenta y es mayor.</div>
+      </details>
+    </section>
+
+    <section>
+      <h2>🤖 IA del portero</h2>
+      <p class="row">Estado: <span class="pill" id="aiState">—</span> <span class="hint" id="aiInfo"></span></p>
+      <label for="aiEngine">Motor</label>
+      <select id="aiEngine">
+        <option value="integrada">Integrada en la app (recomendado)</option>
+        <option value="ollama">Ollama (si ya lo tienes instalado)</option>
+      </select>
+      <div id="aiIntegrated">
+        <label>Modelo</label>
+        <div id="models"></div>
+        <div class="item">
+          <label class="check name"><input type="radio" name="model" value="personalizado"> Otro modelo (avanzado)</label>
+          <input type="text" id="customModel" class="grow" placeholder="hf:usuario/repositorio:Q4_K_M o C:\ruta\modelo.gguf">
+          <button type="button" class="small" data-download-model="personalizado">Descargar</button>
+          <div class="bar hidden" data-bar="model:personalizado"><i></i></div>
+        </div>
+      </div>
+      <div id="aiOllama" class="hidden">
+        <div class="row">
+          <div class="grow"><label for="ollamaUrl">Dirección de Ollama</label><input type="url" id="ollamaUrl"></div>
+          <div class="grow"><label for="ollamaModel">Modelo de Ollama</label><input type="text" id="ollamaModel"></div>
+        </div>
+      </div>
+      <label for="acceptRate">Lo exigente que es el portero: deja entrar a <b id="acceptRateV">40</b>% aprox.</label>
+      <input type="range" id="acceptRate" min="10" max="90" step="10">
+    </section>
+
+    <section>
+      <h2>🗣️ Voces</h2>
+      <label for="voiceEngine">Motor de voz</label>
+      <select id="voiceEngine">
+        <option value="integrada">Integrada en la app (recomendado)</option>
+        <option value="navegador">Voz del ordenador (sin descargas, más robótica)</option>
+        <option value="piper">Servidor Piper externo (avanzado)</option>
+        <option value="openai">Servidor Kokoro / compatible OpenAI (avanzado)</option>
+      </select>
+      <div id="voiceIntegrated">
+        <p class="hint">El portero habla siempre con su voz; cada persona de la cola recibe al azar una de las otras voces descargadas. Cuantas más descargues, más variedad.</p>
+        <div id="voices"></div>
+        <div class="row">
+          <div class="grow">
+            <label for="guardVoice">Voz del portero</label>
+            <select id="guardVoice"></select>
+          </div>
+          <div id="guardSpeakerBox">
+            <label for="guardSpeaker">Hablante</label>
+            <select id="guardSpeaker"><option value="0">Hombre</option><option value="1">Mujer</option></select>
+          </div>
+        </div>
+      </div>
+      <div id="voiceBrowser" class="hidden"><p class="hint">Elige la voz del ordenador en <a href="voces.html" target="_blank">la página de voces</a>.</p></div>
+      <div id="voiceExternal" class="hidden">
+        <div class="row">
+          <div class="grow"><label for="voiceUrl">Dirección del servidor</label><input type="url" id="voiceUrl" placeholder="http://127.0.0.1:5001"></div>
+          <div class="grow"><label for="externalVoice">Voz del portero</label><input type="text" id="externalVoice" placeholder="em_alex"></div>
+        </div>
+      </div>
+      <label for="speed">Velocidad del portero: <b id="speedV">1</b>x</label>
+      <input type="range" id="speed" min="0.7" max="1.5" step="0.05">
+      <p class="row"><button type="button" id="testGuard">▶ Probar la voz del portero</button> <span class="hint" id="testInfo"></span></p>
+    </section>
+
+    <section>
+      <h2>🎥 Para emitir</h2>
+      <p>En TikTok LIVE Studio añade como fuente la ventana <b>«Escena»</b> de esta app, o un enlace / fuente de navegador con esta dirección:</p>
+      <p><code id="sceneUrl"></code></p>
+      <p class="hint">Formato vertical 1080×1920. Datos de la app en <code id="dataDir"></code></p>
+    </section>
+  </form>
+</main>
+<footer><div class="row"><button class="primary" id="save" form="form">Guardar</button><span id="saved"></span><span class="grow"></span><a href="control.html">Panel</a></div></footer>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const post = (url, body = {}) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
+let data = null;
+let dirty = false;
+
+function partyTitle(host) {
+  const h = (host || '').trim();
+  return /^el\s+/i.test(h) ? `La fiesta del ${h.replace(/^el\s+/i, '')}` : `La fiesta de ${h}`;
+}
+
+const STATE_CLASS = { lista: 'ok', conectado: 'ok', cargando: 'warn', conectando: 'warn', reintentando: 'warn', 'sin directo': 'warn', 'sin modelo': 'bad', error: 'bad', limite: 'bad', apagado: '', apagada: '' };
+function pill(el, state, text) {
+  el.textContent = text || state || '—';
+  el.className = `pill ${STATE_CLASS[state] ?? ''}`;
+}
+
+function drawTikTok(t) {
+  if (!t) return;
+  pill($('ttState'), t.state, { apagado: 'sin configurar', limite: 'límite alcanzado' }[t.state] || t.state);
+  const bits = [];
+  if (t.viewers != null) bits.push(`👀 ${t.viewers}`);
+  if (t.comments) bits.push(`💬 ${t.comments}`);
+  if (t.detail && t.state !== 'conectado') bits.push(t.detail);
+  $('ttInfo').textContent = bits.join(' · ');
+}
+function drawAi(a) {
+  if (!a) return;
+  pill($('aiState'), a.state);
+  $('aiInfo').textContent = a.detail || '';
+}
+
+function jobFor(kind, id) {
+  return data.jobs.find((j) => j.kind === kind && j.id === id);
+}
+
+function progress(kind, id) {
+  const bar = document.querySelector(`[data-bar="${kind}:${id}"]`);
+  const job = jobFor(kind, id);
+  if (!bar) return;
+  bar.classList.toggle('hidden', !job || job.state !== 'descargando');
+  if (job) bar.querySelector('i').style.width = `${job.pct || 0}%`;
+}
+
+function drawModels() {
+  const c = data.config;
+  $('models').replaceChildren(...Object.entries(data.models).map(([key, m]) => {
+    const div = document.createElement('div');
+    div.className = 'item';
+    const job = jobFor('model', key);
+    const status = job?.state === 'descargando' ? `${job.pct || 0}% · ${job.detail || ''}` : job?.state === 'error' ? `Error: ${job.detail}` : job?.state === 'listo' ? '✅ Descargado' : '';
+    div.innerHTML = `<label class="check name"><input type="radio" name="model"> <span></span></label><span class="hint"></span><button type="button" class="small">Descargar (${m.size})</button><div class="bar hidden" data-bar="model:${key}"><i></i></div><div class="hint" style="width:100%"></div>`;
+    const radio = div.querySelector('input');
+    radio.value = key;
+    radio.checked = c.ai.model === key;
+    div.querySelector('label span').textContent = m.name;
+    div.querySelector('span.hint').textContent = status;
+    div.querySelector('div.hint').textContent = m.hint;
+    const btn = div.querySelector('button');
+    btn.dataset.downloadModel = key;
+    btn.disabled = job?.state === 'descargando';
+    return div;
+  }));
+  document.querySelector('input[name=model][value=personalizado]').checked = c.ai.model === 'personalizado';
+  for (const key of [...Object.keys(data.models), 'personalizado']) progress('model', key);
+}
+
+function drawVoices() {
+  $('voices').replaceChildren(...data.voices.map((v) => {
+    const div = document.createElement('div');
+    div.className = 'item';
+    const job = jobFor('voice', v.id);
+    div.innerHTML = '<span class="name"></span><span class="hint"></span><button type="button" class="small"></button><button type="button" class="small">▶</button><div class="bar hidden"><i></i></div>';
+    div.querySelector('.name').textContent = v.name;
+    div.querySelector('.hint').textContent = job?.state === 'descargando' ? `${job.pct || 0}% · ${job.detail || ''}` : job?.state === 'error' ? `Error: ${job.detail}` : v.installed ? '✅ Instalada' : v.size;
+    const [main, play] = div.querySelectorAll('button');
+    main.textContent = v.installed ? 'Eliminar' : 'Descargar';
+    main.disabled = job?.state === 'descargando';
+    main.onclick = async () => {
+      if (v.installed) await post('/api/delete-voice', { id: v.id });
+      else await post('/api/download', { kind: 'voice', id: v.id });
+      refresh();
+    };
+    play.disabled = !v.installed;
+    play.title = 'Probar esta voz';
+    play.onclick = () => testVoice(v.id, 0);
+    div.querySelector('.bar').dataset.bar = `voice:${v.id}`;
+    return div;
+  }));
+  for (const v of data.voices) progress('voice', v.id);
+  const installed = data.voices.filter((v) => v.installed);
+  const sel = $('guardVoice');
+  const current = data.config.voice.guardVoice;
+  sel.replaceChildren(...(installed.length ? installed : data.voices).map((v) => {
+    const o = document.createElement('option');
+    o.value = v.id;
+    o.textContent = v.name + (v.installed ? '' : ' (sin descargar)');
+    return o;
+  }));
+  sel.value = current;
+  drawSpeaker();
+}
+
+function drawSpeaker() {
+  const v = data.voices.find((x) => x.id === $('guardVoice').value);
+  $('guardSpeakerBox').classList.toggle('hidden', !v || v.speakers < 2);
+}
+
+function drawSetup() {
+  const s = data.setup;
+  $('setup').classList.toggle('hidden', s.aiReady && s.voicesReady && s.tiktokReady);
+  const mark = (id, ok) => { $(id).style.textDecoration = ok ? 'line-through' : ''; $(id).style.opacity = ok ? '.6' : '1'; };
+  mark('stepAi', s.aiReady);
+  mark('stepVoices', s.voicesReady);
+  mark('stepTiktok', s.tiktokReady);
+  $('downloadAll').classList.toggle('hidden', s.aiReady && s.voicesReady);
+}
+
+function toggles() {
+  $('aiIntegrated').classList.toggle('hidden', $('aiEngine').value !== 'integrada');
+  $('aiOllama').classList.toggle('hidden', $('aiEngine').value !== 'ollama');
+  const ve = $('voiceEngine').value;
+  $('voiceIntegrated').classList.toggle('hidden', ve !== 'integrada');
+  $('voiceBrowser').classList.toggle('hidden', ve !== 'navegador');
+  $('voiceExternal').classList.toggle('hidden', ve !== 'piper' && ve !== 'openai');
+  $('titlePreview').textContent = partyTitle($('host').value || 'el Crack');
+  $('acceptRateV').textContent = $('acceptRate').value;
+  $('speedV').textContent = $('speed').value;
+}
+
+function fill() {
+  const c = data.config;
+  $('title').textContent = `Ajustes · ${data.party.title}`;
+  document.title = `Ajustes · ${data.party.title}`;
+  $('host').value = c.host;
+  $('capacity').value = c.capacity;
+  $('filter').value = c.filter;
+  $('launchOnLimit').checked = c.launchOnLimit;
+  $('extraBlocked').value = c.extraBlocked;
+  $('tiktokUser').value = c.tiktok.user ? `@${c.tiktok.user}` : '';
+  $('tiktokKey').value = c.tiktok.apiKey;
+  $('aiEngine').value = c.ai.engine;
+  $('customModel').value = c.ai.customModel;
+  $('ollamaUrl').value = c.ai.ollamaUrl;
+  $('ollamaModel').value = c.ai.ollamaModel;
+  $('acceptRate').value = c.ai.acceptRate;
+  $('voiceEngine').value = c.voice.engine;
+  $('guardSpeaker').value = String(c.voice.guardSpeaker);
+  $('speed').value = c.voice.speed;
+  $('voiceUrl').value = c.voice.url;
+  $('externalVoice').value = c.voice.externalVoice;
+  $('sceneUrl').textContent = `${location.origin}/`;
+  $('dataDir').textContent = data.dataDir;
+  drawModels();
+  drawVoices();
+  drawSetup();
+  drawTikTok(data.tiktok);
+  drawAi(data.ai);
+  toggles();
+  dirty = false;
+}
+
+function collect() {
+  return {
+    host: $('host').value,
+    capacity: Number($('capacity').value),
+    filter: $('filter').value,
+    launchOnLimit: $('launchOnLimit').checked,
+    extraBlocked: $('extraBlocked').value,
+    tiktok: { user: $('tiktokUser').value, apiKey: $('tiktokKey').value },
+    ai: {
+      engine: $('aiEngine').value,
+      model: document.querySelector('input[name=model]:checked')?.value || 'recomendado',
+      customModel: $('customModel').value,
+      acceptRate: Number($('acceptRate').value),
+      ollamaUrl: $('ollamaUrl').value,
+      ollamaModel: $('ollamaModel').value,
+    },
+    voice: {
+      engine: $('voiceEngine').value,
+      guardVoice: $('guardVoice').value,
+      guardSpeaker: Number($('guardSpeaker').value),
+      speed: Number($('speed').value),
+      url: $('voiceUrl').value,
+      externalVoice: $('externalVoice').value,
+    },
+  };
+}
+
+async function refresh() {
+  const keep = dirty ? collect() : null;
+  data = await (await fetch('/api/config')).json();
+  if (keep) {
+    // No pisar lo que el usuario está escribiendo: solo refresca estados y descargas
+    drawModels(); drawVoices(); drawSetup(); drawTikTok(data.tiktok); drawAi(data.ai);
+    const radio = document.querySelector(`input[name=model][value="${keep.ai.model}"]`);
+    if (radio) radio.checked = true;
+    $('guardVoice').value = keep.voice.guardVoice;
+  } else fill();
+}
+
+async function testVoice(voice, speaker) {
+  $('testInfo').textContent = 'Generando…';
+  const r = await post('/api/say', voice ? { voice, speaker } : {});
+  if (!r.audio) {
+    $('testInfo').textContent = 'Sin voz de la app: se usará la del ordenador.';
+    const u = new SpeechSynthesisUtterance('Pasa. Hoy el listón está en el suelo y tú lo has pisado con estilo.');
+    u.lang = 'es-ES';
+    speechSynthesis.speak(u);
+    return;
+  }
+  $('testInfo').textContent = `Generada en ${(r.ms / 1000).toFixed(2)} s`;
+  new Audio(r.audio).play();
+}
+
+$('form').addEventListener('input', () => { dirty = true; $('saved').textContent = ''; toggles(); });
+$('form').addEventListener('change', (e) => { dirty = true; toggles(); if (e.target.id === 'guardVoice') drawSpeaker(); });
+$('form').onsubmit = async (e) => {
+  e.preventDefault();
+  $('save').disabled = true;
+  data = await post('/api/config', collect());
+  $('save').disabled = false;
+  fill();
+  $('saved').textContent = '✓ Guardado y aplicado';
+};
+document.addEventListener('click', async (e) => {
+  const key = e.target.dataset?.downloadModel;
+  if (!key) return;
+  if (key === 'personalizado') {
+    // guarda primero la dirección escrita
+    data = await post('/api/config', collect());
+  }
+  await post('/api/download', { kind: 'model', id: key });
+  refresh();
+});
+$('downloadAll').onclick = async () => {
+  await post('/api/download-recommended');
+  setTimeout(refresh, 500);
+};
+$('reconnect').onclick = () => post('/api/reconnect');
+$('testGuard').onclick = async () => {
+  if (dirty) { data = await post('/api/config', collect()); fill(); $('saved').textContent = '✓ Guardado y aplicado'; }
+  testVoice();
+};
+
+let refreshTimer = null;
+new EventSource('/events').onmessage = ({ data: raw }) => {
+  const e = JSON.parse(raw);
+  if (e.type === 'tiktok') drawTikTok(e);
+  if (e.type === 'ai') drawAi(e);
+  if (e.type === 'download' && data) {
+    const i = data.jobs.findIndex((j) => j.kind === e.kind && j.id === e.id);
+    if (i >= 0) data.jobs[i] = e; else data.jobs.push(e);
+    progress(e.kind, e.id);
+    const label = document.querySelector(`[data-bar="${e.kind}:${e.id}"]`)?.parentElement?.querySelector('.hint');
+    if (label && e.state === 'descargando') label.textContent = `${e.pct || 0}% · ${e.detail || ''}`;
+    if (e.state !== 'descargando') { clearTimeout(refreshTimer); refreshTimer = setTimeout(refresh, 300); }
+  }
+};
+window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+refresh();
+</script>
+</body>
+</html>

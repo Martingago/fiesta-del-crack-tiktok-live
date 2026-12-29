@@ -1,0 +1,23 @@
+# Copia este archivo como .env (el servidor lo lee solo al arrancar)
+TIKTOK_USER=            # tu usuario de TikTok sin @ (vacío = solo simulador)
+TIKTOK_SIGN_API_KEY=    # opcional, clave gratuita de eulerstream.com: el límite pasa a ser de tu cuenta, no de tu IP
+LAUNCH_ON_LIMIT=si      # si se alcanza el límite de conexiones, llega la policía y termina la noche
+OLLAMA_URL=http://127.0.0.1:11434
+OLLAMA_MODEL=qwen3.5:4b
+CAPACITY=100
+FILTER=todo             # todo = cualquier comentario (lo bizarro también); frases = solo "yo traigo...", "pongo..."
+PORT=3000
+
+# --- Voz del guardia ---
+# navegador = voz del navegador (elígela en http://localhost:3000/voces.html)
+# piper     = servidor de Piper (TTS_URL por defecto http://127.0.0.1:5001)
+# openai    = Kokoro-FastAPI u otro compatible (TTS_URL por defecto http://127.0.0.1:8880)
+TTS_ENGINE=piper
+TTS_URL=
+TTS_VOICE=              # Kokoro: em_alex, em_santa, ef_dora (mezclas: em_alex+em_santa). Piper: nombre del modelo
+TTS_SPEAKER=            # Piper, voces con varios hablantes (sharvard): nombre o número, p. ej. 0 o 1
+TTS_MODEL=              # Kokoro: kokoro
+TTS_SPEED=1             # 1.2 = un 20 % más rápido
+# Voces de los candidatos (vacío = todas las disponibles menos la del guardia).
+# Piper: nombres de modelo, con #n para elegir hablante. Ej: es_ES-davefx-medium,es_ES-sharvard-medium#1
+TTS_CANDIDATE_VOICES=

@@ -1,0 +1,114 @@
+// Configuración de la app: se guarda en config.json dentro de la carpeta de datos
+// (en la app de escritorio, %APPDATA%\La fiesta del Crack). Se edita desde /ajustes.html.
+import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
+import path from 'node:path';
+
+export const DEFAULTS = {
+  host: 'el Crack',          // anfitrión: "La fiesta del Crack" / "La fiesta de Marta"
+  capacity: 100,
+  filter: 'todo',            // todo | frases
+  launchOnLimit: true,       // si se pierde TikTok por el límite, llega la policía
+  extraBlocked: '',          // palabras extra separadas por comas
+  tiktok: { user: '', apiKey: '' },
+  ai: {
+    engine: 'integrada',     // integrada | ollama
+    model: 'recomendado',    // clave del catálogo o "personalizado"
+    customModel: '',         // hf:usuario/repo:Q4_K_M o ruta a un .gguf
+    acceptRate: 40,          // % aproximado de aceptados
+    ollamaUrl: 'http://127.0.0.1:11434',
+    ollamaModel: 'qwen3.5:4b',
+  },
+  voice: {
+    engine: 'integrada',     // integrada | navegador | piper | openai
+    guardVoice: 'es_ES-davefx-medium',
+    guardSpeaker: 0,
+    speed: 1,
+    url: '',                 // para piper/openai externos
+    externalVoice: '',
+    candidateVoices: [],     // vacío = todas las instaladas menos la del portero
+  },
+};
+
+const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+
+export function merge(base, patch) {
+  const out = structuredClone(base);
+  for (const [k, v] of Object.entries(patch || {})) {
+    if (!(k in base)) continue; // ignora claves desconocidas
+    out[k] = isObj(base[k]) ? merge(base[k], v) : v;
+  }
+  return out;
+}
+
+const str = (v, max = 200) => String(v ?? '').trim().slice(0, max);
+const num = (v, min, max, def) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def;
+};
+
+// Deja la configuración en valores válidos aunque venga de un formulario manipulado
+export function sanitize(c) {
+  const d = DEFAULTS;
+  return {
+    host: str(c.host, 40) || d.host,
+    capacity: Math.round(num(c.capacity, 1, 1000, d.capacity)),
+    filter: c.filter === 'frases' ? 'frases' : 'todo',
+    launchOnLimit: c.launchOnLimit !== false,
+    extraBlocked: str(c.extraBlocked, 2000),
+    tiktok: { user: str(c.tiktok?.user, 60).replace(/^@/, '').replace(/^https?:\/\/(www\.)?tiktok\.com\/@?/i, '').replace(/\/.*$/, ''), apiKey: str(c.tiktok?.apiKey, 200) },
+    ai: {
+      engine: c.ai?.engine === 'ollama' ? 'ollama' : 'integrada',
+      model: str(c.ai?.model, 40) || d.ai.model,
+      customModel: str(c.ai?.customModel, 500),
+      acceptRate: Math.round(num(c.ai?.acceptRate, 5, 95, d.ai.acceptRate)),
+      ollamaUrl: str(c.ai?.ollamaUrl, 200) || d.ai.ollamaUrl,
+      ollamaModel: str(c.ai?.ollamaModel, 100) || d.ai.ollamaModel,
+    },
+    voice: {
+      engine: ['integrada', 'navegador', 'piper', 'openai'].includes(c.voice?.engine) ? c.voice.engine : d.voice.engine,
+      guardVoice: str(c.voice?.guardVoice, 100) || d.voice.guardVoice,
+      guardSpeaker: Math.round(num(c.voice?.guardSpeaker, 0, 999, 0)),
+      speed: num(c.voice?.speed, 0.5, 2, 1),
+      url: str(c.voice?.url, 200),
+      externalVoice: str(c.voice?.externalVoice, 100),
+      candidateVoices: Array.isArray(c.voice?.candidateVoices) ? c.voice.candidateVoices.map((v) => str(v, 100)).filter(Boolean).slice(0, 50) : [],
+    },
+  };
+}
+
+// "el Crack" -> "La fiesta del Crack"; "Marta" -> "La fiesta de Marta"
+export function partyTitle(host) {
+  const h = String(host || '').trim();
+  if (/^el\s+/i.test(h)) return `La fiesta del ${h.replace(/^el\s+/i, '')}`;
+  return `La fiesta de ${h}`;
+}
+
+// Texto del cartel de neón: "CRACK CLUB"
+export function signText(host) {
+  const name = String(host || '').trim().replace(/^(el|la|los|las)\s+/i, '').toUpperCase();
+  return `${Array.from(name).slice(0, 12).join('')} CLUB`;
+}
+
+export function createConfigStore(dataDir) {
+  const file = path.join(dataDir, 'config.json');
+  let current = structuredClone(DEFAULTS);
+  return {
+    file,
+    get: () => current,
+    async load() {
+      try {
+        current = sanitize(merge(DEFAULTS, JSON.parse(await readFile(file, 'utf8'))));
+      } catch {
+        current = structuredClone(DEFAULTS);
+      }
+      return current;
+    },
+    async save(patch) {
+      current = sanitize(merge(current, patch));
+      await mkdir(dataDir, { recursive: true });
+      await writeFile(`${file}.tmp`, JSON.stringify(current, null, 2));
+      await rename(`${file}.tmp`, file);
+      return current;
+    },
+  };
+}

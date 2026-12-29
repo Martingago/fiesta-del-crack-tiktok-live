@@ -1,0 +1,226 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Game } from '../src/game.js';
+import { parseVerdict, createJudge } from '../src/judge.js';
+
+const tick = () => new Promise((r) => setTimeout(r, 10));
+
+function setup(opts = {}) {
+  const events = [];
+  const game = new Game({
+    judge: async (p) => ({ acepta: !p.comment.includes('porfa'), motivo: 'ok', ofensivo: p.comment.includes('raro') }),
+    speak: async () => null,
+    emit: (type, data) => {
+      events.push({ type, ...data });
+      if (type === 'verdict') setImmediate(() => game.ack(`turn:${data.id}`));
+      if (type === 'launch') setImmediate(() => game.ack('launch'));
+    },
+    ...opts,
+  });
+  return { game, events };
+}
+
+test('atiende en orden, cuenta y despega al llenarse', async () => {
+  const { game, events } = setup({ capacity: 2 });
+  game.addComment({ userId: 'a', name: 'A', comment: 'yo cocino' });
+  game.addComment({ userId: 'b', name: 'B', comment: 'quiero entrar porfa' });
+  game.addComment({ userId: 'c', name: 'C', comment: 'soy piloto' });
+  await tick();
+  assert.deepEqual(events.filter((e) => e.type === 'verdict').map((e) => [e.name, e.accept]),
+    [['A', true], ['B', false], ['C', true]]);
+  assert.equal(events.filter((e) => e.type === 'launch').length, 1);
+  assert.equal(game.round, 2);
+  assert.equal(game.saved, 0);
+});
+
+test('filtra repetidos, ruido, insultos y nombres ofensivos', () => {
+  const { game } = setup({ paused: true });
+  game.paused = true;
+  assert.ok(game.addComment({ userId: 'a', name: 'puta', comment: 'soy chef' }));
+  assert.match(game.queue[0].name, /^Humano/);
+  assert.ok(!game.addComment({ userId: 'a', name: 'A', comment: 'soy otra cosa' }));
+  assert.ok(!game.addComment({ userId: 'b', name: 'B', comment: 'jajaja' }));
+  assert.ok(!game.addComment({ userId: 'c', name: 'C', comment: 'soy un nazi' }));
+});
+
+test('lo que la IA marca ofensivo no llega a pantalla', async () => {
+  const { game, events } = setup();
+  game.addComment({ userId: 'a', name: 'A', comment: 'soy muy raro' });
+  await tick();
+  assert.ok(!events.some((e) => e.type === 'turn'));
+});
+
+test('el presentador puede llevar la contraria a la IA', async () => {
+  const { game, events } = setup();
+  game.setManual(true);
+  game.addComment({ userId: 'a', name: 'A', comment: 'yo cocino' });
+  await tick();
+  assert.ok(!events.some((e) => e.type === 'verdict'));
+  game.decide(false);
+  await tick();
+  assert.equal(events.find((e) => e.type === 'verdict').accept, false);
+});
+
+test('respuestas de la IA: JSON con ruido y caída de Ollama', async () => {
+  assert.equal(parseVerdict('<think>x</think> {"acepta":true,"motivo":"va","ofensivo":false}').acepta, true);
+  assert.throws(() => parseVerdict('{"acepta":"si"}'));
+  const judge = createJudge({ url: 'x', model: 'm', fetchFn: async () => { throw new Error('caído'); } });
+  assert.equal((await judge({ name: 'A', comment: 'b' })).fallback, true);
+});
+
+test('voz: duración del WAV y petición compatible con OpenAI', async () => {
+  const { wavSeconds, createTts } = await import('../src/tts.js');
+  const wav = Buffer.alloc(44 + 32000);
+  wav.write('RIFF', 0); wav.write('WAVE', 8); wav.write('fmt ', 12); wav.writeUInt32LE(16, 16);
+  wav.writeUInt32LE(32000, 28); wav.write('data', 36); wav.writeUInt32LE(32000, 40);
+  assert.equal(wavSeconds(wav), 1);
+  let sent;
+  const speak = createTts({
+    engine: 'openai', url: 'http://x/', voice: 'em_santa', log: false,
+    fetchFn: async (u, o) => { sent = [u, JSON.parse(o.body)]; return new Response(wav); },
+  });
+  const r = await speak.synth('hola');
+  assert.equal(sent[0], 'http://x/v1/audio/speech');
+  assert.equal(sent[1].voice, 'em_santa');
+  assert.equal(r.seconds, 1);
+});
+
+test('voz: Piper usa /synthesize y el hablante elegido', async () => {
+  const { createTts } = await import('../src/tts.js');
+  let sent;
+  const speak = createTts({
+    engine: 'piper', url: 'http://127.0.0.1:5001', speaker: '1', log: false,
+    fetchFn: async (u, o) => { sent = [u, JSON.parse(o.body)]; return new Response(Buffer.alloc(10)); },
+  });
+  await speak.synth('hola');
+  assert.equal(sent[0], 'http://127.0.0.1:5001/synthesize');
+  assert.equal(sent[1].speaker_id, 1);
+});
+
+test('dos papeles: el candidato habla con su voz y el guardia responde con la suya', async () => {
+  const calls = [];
+  const events = [];
+  const game = new Game({
+    judge: async () => ({ acepta: true, motivo: 'Vale', ofensivo: false }),
+    speak: async (text, voice) => { calls.push([text, voice?.voice ?? 'guardia']); return null; },
+    pickVoice: async () => ({ voice: 'es_ES-davefx-medium', speed: 1.1 }),
+    emit: (type, data) => {
+      events.push({ type, ...data });
+      if (type === 'verdict') setImmediate(() => game.ack(`turn:${data.id}`));
+    },
+  });
+  game.addComment({ userId: 'a', name: 'Lucía_99', comment: 'yo cocino croquetas' });
+  await tick();
+  assert.equal(calls.length, 2); // mensaje del candidato + respuesta del guardia
+  assert.deepEqual(calls.find((c) => c[0] === 'yo cocino croquetas'), ['yo cocino croquetas', 'es_ES-davefx-medium']);
+  assert.equal(calls.find((c) => c[0] === 'Vale')[1], 'guardia');
+});
+
+test('voces de candidatos: descubre las de Piper y excluye la del guardia', async () => {
+  const { createVoicePool, parseVoiceList } = await import('../src/voices.js');
+  assert.deepEqual(parseVoiceList('a, b#1'), [{ voice: 'a' }, { voice: 'b', speaker: '1' }]);
+  const fetchFn = async (u) => new Response(JSON.stringify(u.endsWith('/info')
+    ? { voice: { name: 'es_ES-sharvard-medium' } }
+    : { 'es_ES-sharvard-medium': { speaker_id_map: { M: 0, F: 1 } }, 'es_ES-davefx-medium': { num_speakers: 1 }, 'en_US-amy-low': {} }));
+  const pool = createVoicePool({ engine: 'piper', url: 'http://x:5001/synthesize', fetchFn });
+  await pool.refresh();
+  assert.equal(pool.size, 2); // sharvard#1 y davefx (sharvard#0 es el guardia, amy no es español)
+  const v = await pool.pick();
+  assert.ok(['es_ES-sharvard-medium', 'es_ES-davefx-medium'].includes(v.voice));
+  assert.ok(v.speed >= 0.85 && v.speed <= 1.2);
+});
+
+test('chat de TikTok: lee el formato de la librería 2.6 y el antiguo', async () => {
+  const { readChat } = await import('../src/tiktok.js');
+  assert.deepEqual(readChat({ content: 'soy chef', user: { id: '7', nickname: 'Lucía', displayId: 'lucia99' } }),
+    { userId: '7', handle: 'lucia99', name: 'Lucía', comment: 'soy chef' });
+  assert.equal(readChat({ comment: 'yo piloto', user: { uniqueId: 'dani' } }).comment, 'yo piloto');
+});
+
+test('cada comentario queda registrado con el motivo', () => {
+  const events = [];
+  const game = new Game({ judge: async () => ({}), speak: async () => null, emit: (type, data) => events.push({ type, ...data }) });
+  game.paused = true;
+  game.addComment({ userId: 'a', name: 'A', comment: 'hola guapa' });
+  game.addComment({ userId: 'b', name: 'B', comment: 'soy fontanero' });
+  game.addComment({ userId: 'b', name: 'B', comment: 'soy otra cosa' });
+  const log = events.filter((e) => e.type === 'incoming').map((e) => [e.accepted, e.reason]);
+  assert.deepEqual(log.map((l) => l[0]), [false, true, false]);
+  assert.match(log[0][1], /propuesta/);
+  assert.match(log[2][1], /ya particip/);
+});
+
+test('límite de Euler Stream: se detecta aunque venga envuelto', async () => {
+  const { rateLimitInfo } = await import('../src/tiktok.js');
+  const inner = Object.assign(new Error('[Rate Limited] Too many connections started, try again later.'), { name: 'SignatureRateLimitError', retryAfter: 30000 });
+  const wrapped = Object.assign(new Error('All routes failed'), { errors: [new Error('x'), inner] });
+  assert.equal(rateLimitInfo(wrapped).retryAfterMs, 30000);
+  assert.equal(rateLimitInfo(new Error('UserOfflineError')), null);
+});
+
+test('despegue con motivo', async () => {
+  const events = [];
+  const game = new Game({
+    judge: async () => ({ acepta: true, motivo: 'ok', ofensivo: false }), speak: async () => null,
+    emit: (type, data) => { events.push({ type, ...data }); if (type === 'launch') setImmediate(() => game.ack('launch')); },
+  });
+  game.requestLaunch('Sin señal');
+  await tick();
+  assert.equal(events.find((e) => e.type === 'launch').reason, 'Sin señal');
+});
+
+test('ajustes: valores válidos aunque el formulario venga mal', async () => {
+  const { sanitize, merge, DEFAULTS, partyTitle, signText } = await import('../src/config.js');
+  const c = sanitize(merge(DEFAULTS, { capacity: '9999', filter: 'raro', tiktok: { user: 'https://www.tiktok.com/@marta_live/live' }, ai: { engine: 'x' }, voice: { speed: 7 }, desconocida: 1 }));
+  assert.equal(c.capacity, 1000);
+  assert.equal(c.filter, 'todo');
+  assert.equal(c.tiktok.user, 'marta_live');
+  assert.equal(c.ai.engine, 'integrada');
+  assert.equal(c.voice.speed, 2);
+  assert.equal(c.desconocida, undefined);
+  assert.equal(partyTitle('el Crack'), 'La fiesta del Crack');
+  assert.equal(partyTitle('Marta'), 'La fiesta de Marta');
+  assert.equal(signText('la Reina del Baile'), 'REINA DEL BA CLUB');
+});
+
+test('ajustes: se guardan y se vuelven a leer', async () => {
+  const { createConfigStore } = await import('../src/config.js');
+  const { mkdtemp } = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'cfg-'));
+  const a = createConfigStore(dir);
+  await a.load();
+  await a.save({ host: 'Marta', voice: { guardVoice: 'es_MX-ald-medium' } });
+  const b = createConfigStore(dir);
+  const c = await b.load();
+  assert.equal(c.host, 'Marta');
+  assert.equal(c.voice.guardVoice, 'es_MX-ald-medium');
+  assert.equal(c.voice.engine, 'integrada');
+});
+
+test('voz integrada: WAV correcto y voces de candidatos con sus hablantes', async () => {
+  const { toWav } = await import('../src/tts-local.js');
+  const { wavSeconds } = await import('../src/tts.js');
+  const { createVoicePool } = await import('../src/voices.js');
+  assert.equal(wavSeconds(toWav(new Float32Array(22050), 22050)), 1);
+  const pool = createVoicePool({
+    engine: 'integrada', guardVoice: 'es_ES-sharvard-medium', guardSpeaker: 0,
+    listLocal: () => [{ id: 'es_ES-sharvard-medium', speakers: 2 }, { id: 'es_MX-ald-medium', speakers: 1 }],
+  });
+  await pool.refresh();
+  assert.equal(pool.size, 2); // sharvard mujer + ald (sharvard hombre es el portero)
+});
+
+test('juez con IA integrada: usa el prompt con el anfitrión configurado', async () => {
+  const { createJudge, buildSystemPrompt } = await import('../src/judge.js');
+  let seen;
+  const judge = createJudge({
+    complete: async (system) => { seen = system; return { text: '{"acepta":false,"motivo":"Fuera","ofensivo":false}' }; },
+    system: () => buildSystemPrompt({ host: 'Marta', acceptRate: 30 }),
+  });
+  const v = await judge({ name: 'A', comment: 'hola' });
+  assert.equal(v.acepta, false);
+  assert.match(seen, /cumpleaños de Marta/);
+  assert.match(seen, /3 de cada 10/);
+});

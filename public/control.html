@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panel del presentador</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 640px; margin: 0 auto; padding: 16px; background: #14111f; color: #eee; }
+  button, input { font: inherit; padding: 10px 14px; border-radius: 8px; border: 0; margin: 4px 2px; }
+  button { cursor: pointer; background: #3a3358; color: #fff; }
+  .ok { background: #1f8f53; } .no { background: #b3373d; }
+  #now { background: #221d35; border-radius: 10px; padding: 12px; margin: 12px 0; min-height: 90px; }
+  li { margin: 6px 0; } li button { padding: 2px 8px; }
+  input { width: 100%; box-sizing: border-box; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  #tt { background: #221d35; border-radius: 10px; padding: 10px 12px; margin: 12px 0; }
+  #tt b.on { color: #3ddc84; } #tt b.off { color: #ff8a65; }
+  #log { list-style: none; padding: 0; margin: 0; max-height: 360px; overflow-y: auto; font-size: 14px; background: #0e0b17; border-radius: 10px; }
+  #log li { padding: 5px 10px; border-bottom: 1px solid #221d35; margin: 0; }
+  #log .ok { color: #9ff0c3; background: none; } #log .why { color: #8a84a3; font-size: 12px; }
+  #log time { color: #6d6688; font-size: 12px; margin-right: 6px; }
+  a { color: #8fd6ff; }
+  .btnlink { background: #3a3358; color: #fff; padding: 9px 14px; border-radius: 8px; text-decoration: none; }
+  #setupBanner { background: #3a1a4a; border: 1px solid #ff2bd6; border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
+  #setupBanner[hidden] { display: none; }
+</style>
+</head>
+<body>
+<div class="row" style="justify-content:space-between"><h2 id="ptitle">Panel del presentador</h2><a href="ajustes.html" class="btnlink">⚙️ Ajustes</a></div>
+<div id="setupBanner" hidden>👋 Falta terminar la configuración (IA, voces o usuario de TikTok). <a href="ajustes.html">Ir a Ajustes</a></div>
+<button id="pause">Pausar</button>
+<button id="manual">Modo manual: no</button>
+<button id="launch">Aforo completo ya</button>
+<button id="filter">Filtro: propuestas</button>
+<button id="simLimit" title="Prueba lo que pasa cuando se alcanza el límite de Euler Stream: llega la policía">Simular límite (policía)</button>
+<div id="tt">TikTok: <b id="ttState">—</b> <span id="ttInfo"></span></div>
+<div id="now"></div>
+<button class="ok" data-accept="1">✅ Entra</button>
+<button class="no" data-accept="0">❌ Fuera</button>
+<button id="ai">🤖 Lo que diga la IA</button>
+<h3>Probar un comentario</h3>
+<form><input id="name" placeholder="Nombre" required><input id="comment" placeholder="Yo traigo el hielo y una piñata con forma de mi ex" required><button>Enviar</button></form>
+<h3>En cola</h3>
+<ol id="queue"></ol>
+<h3>Chat en directo <small id="logCount"></small></h3>
+<div class="row"><label><input type="checkbox" id="onlyOk" style="width:auto"> solo los que entran</label> <button id="clearLog">Limpiar</button></div>
+<ul id="log"></ul>
+<script type="module">
+const $ = (s) => document.querySelector(s);
+const post = (url, body = {}) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+let state = { queue: [], paused: false, manual: false };
+let suggestion = null;
+function draw() {
+  $('#pause').textContent = state.paused ? 'Reanudar' : 'Pausar';
+  $('#manual').textContent = `Modo manual: ${state.manual ? 'sí' : 'no'}`;
+  $('#filter').textContent = `Filtro: ${state.filter === 'todo' ? 'todos los comentarios' : 'solo propuestas'}`;
+  const c = state.current;
+  $('#now').textContent = c ? `${c.name}: “${c.comment}”` + (suggestion ? ` — IA sugiere ${suggestion.accept ? 'ENTRA' : 'FUERA'}: ${suggestion.reason}` : '') : 'Nadie en la puerta';
+  $('#queue').replaceChildren(...state.queue.map((p) => {
+    const li = document.createElement('li');
+    const b = document.createElement('button');
+    b.textContent = 'quitar';
+    b.onclick = () => post('/api/remove', { id: p.id });
+    li.append(`${p.name}: ${p.comment} `, b);
+    return li;
+  }));
+}
+const STATES = { conectado: 'conectado', conectando: 'conectando…', reintentando: 'reintentando', terminado: 'directo terminado', error: 'error', limite: 'LÍMITE ALCANZADO', 'sin directo': 'no está en directo', apagado: 'sin configurar (TIKTOK_USER vacío)' };
+function drawTikTok(t) {
+  if (!t) return;
+  $('#ttState').textContent = STATES[t.state] || t.state;
+  $('#ttState').className = t.state === 'conectado' ? 'on' : 'off';
+  const bits = [];
+  if (t.user) bits.push('@' + t.user);
+  if (t.viewers != null) bits.push(`👀 ${t.viewers}`);
+  if (t.comments != null) bits.push(`💬 ${t.comments} comentarios`);
+  if (t.likes) bits.push(`❤️ ${t.likes}`);
+  if (t.joins) bits.push(`🚪 ${t.joins} entradas`);
+  if (t.attempts) bits.push(`🔌 ${t.attempts} conexiones${t.limits ? `, ${t.limits} veces en el límite` : ''}${t.apiKey ? ' (con clave)' : ' (sin clave)'}`);
+  if (t.detail && t.state !== 'conectado') bits.push(t.detail);
+  $('#ttInfo').textContent = bits.join(' · ');
+}
+let total = 0, accepted = 0;
+function addLog(e) {
+  total++; if (e.accepted) accepted++;
+  $('#logCount').textContent = `(${total} recibidos, ${accepted} a la cola)`;
+  const li = document.createElement('li');
+  li.dataset.ok = e.accepted ? '1' : '';
+  li.hidden = $('#onlyOk').checked && !e.accepted;
+  const time = document.createElement('time');
+  time.textContent = new Date(e.at).toLocaleTimeString();
+  const text = document.createElement('span');
+  text.className = e.accepted ? 'ok' : '';
+  text.textContent = `${e.accepted ? '✅' : '✗'} ${e.name}: ${e.comment || '(vacío)'} `;
+  const why = document.createElement('span');
+  why.className = 'why';
+  why.textContent = e.reason;
+  li.append(time, text, why);
+  $('#log').prepend(li);
+  while ($('#log').children.length > 200) $('#log').lastChild.remove();
+}
+$('#onlyOk').onchange = () => { for (const li of $('#log').children) li.hidden = $('#onlyOk').checked && !li.dataset.ok; };
+$('#clearLog').onclick = () => { $('#log').replaceChildren(); total = accepted = 0; $('#logCount').textContent = ''; };
+$('#simLimit').onclick = () => post('/api/simulate-limit');
+$('#filter').onclick = () => post('/api/filter', { value: state.filter === 'todo' ? 'frases' : 'todo' });
+
+new EventSource('/events').onmessage = ({ data }) => {
+  const e = JSON.parse(data);
+  if (e.type === 'incoming') return addLog(e);
+  if (e.type === 'tiktok') return drawTikTok(e);
+  if (e.type === 'hello') {
+    drawTikTok(e.tiktok);
+    if (e.party) { $('#ptitle').textContent = `Panel · ${e.party.title}`; document.title = `Panel · ${e.party.title}`; }
+    $('#setupBanner').hidden = !e.setup || (e.setup.aiReady && e.setup.voicesReady && e.setup.tiktokReady);
+  }
+  if (e.type === 'config') { $('#ptitle').textContent = `Panel · ${e.title}`; document.title = `Panel · ${e.title}`; return; }
+  if (e.type === 'ai' || e.type === 'download') return;
+  if (e.type === 'hello' || e.type === 'state') state = e;
+  if (e.type === 'join') state.queue.push(e);
+  if (e.type === 'remove') state.queue = state.queue.filter((p) => p.id !== e.id);
+  if (e.type === 'turn') { state.current = e; state.queue = state.queue.filter((p) => p.id !== e.id); suggestion = null; }
+  if (e.type === 'suggestion') suggestion = e;
+  if (e.type === 'verdict') { state.current = null; suggestion = null; }
+  draw();
+};
+$('#pause').onclick = () => post('/api/pause', { value: !state.paused });
+$('#manual').onclick = () => post('/api/manual', { value: !state.manual });
+$('#launch').onclick = () => post('/api/launch');
+document.querySelectorAll('[data-accept]').forEach((b) => { b.onclick = () => post('/api/decide', { accept: b.dataset.accept === '1' }); });
+$('#ai').onclick = () => suggestion && post('/api/decide', { accept: suggestion.accept });
+$('form').onsubmit = (ev) => {
+  ev.preventDefault();
+  post('/api/comment', { name: $('#name').value, userId: `panel-${Date.now()}`, comment: $('#comment').value });
+  $('#comment').value = '';
+};
+</script>
+</body>
+</html>

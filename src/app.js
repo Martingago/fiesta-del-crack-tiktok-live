@@ -1,0 +1,356 @@
+// Servidor de la app: escena, panel, ajustes y API. Lo usan tanto la app de escritorio
+// (electron/main.cjs) como el modo desarrollo (node server.js).
+import http from 'node:http';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Game } from './game.js';
+import { createJudge, buildSystemPrompt } from './judge.js';
+import { createTts } from './tts.js';
+import { connectTikTok } from './tiktok.js';
+import { clean, setExtraBlocked } from './moderation.js';
+import { createVoicePool } from './voices.js';
+import { createConfigStore, partyTitle, signText } from './config.js';
+import { createAssets, MODELS, VOICES, RECOMMENDED_VOICES } from './assets.js';
+import { createLocalTts } from './tts-local.js';
+import { createLocalLlm } from './llm-local.js';
+
+const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.ico': 'image/x-icon', '.svg': 'image/svg+xml' };
+
+const DEMO_NAMES = ['Lucía', 'Marcos_92', 'ElChefRana', 'Sofi ✨', 'DonPepe', 'Nerea', 'xX_Dani_Xx', 'Abuela Carmen', 'Iker', 'Valen', 'Tomi', 'Paula.g'];
+const DEMO_LINES = [
+  'Yo traigo el hielo y una piñata con forma de mi ex', 'Pongo yo la música: reguetón de los 2000 en bucle', 'Traigo 40 kilos de croquetas de mi abuela',
+  'Sé hacer trompos con un carrito del Mercadona', 'Soy el que acaba llorando en el baño a las 4, eso da ambiente', 'Aporto un karaoke y cero vergüenza',
+  'Traigo al tigre de verdad, el de plástico es para pobres', 'Quiero entrar porfa', 'Puedo ser el que avisa cuando llegue la policía',
+  'Bailo la macarena mejor que nadie en este barrio', 'Soy fontanero, que con 300 personas el váter no aguanta', 'Traigo un DJ todavía más alienígena',
+];
+
+export async function startApp({ dataDir, port = 3000, demo = false, logChat = true } = {}) {
+  const store = createConfigStore(dataDir);
+  await store.load();
+
+  // ---------- eventos hacia las páginas (escena, panel, ajustes) ----------
+  const clients = new Set();
+  let tiktokStatus = { state: 'apagado' };
+  let aiStatus = { state: 'apagada', detail: '' };
+  const emit = (type, data) => {
+    if (type === 'incoming' && logChat) {
+      console.log(`[chat] ${data.accepted ? 'ENTRA' : 'fuera'} ${data.name}: ${data.comment || '(vacío)'}${data.accepted ? '' : `  <- ${data.reason}`}`);
+    }
+    if (type === 'tiktok') tiktokStatus = data;
+    const msg = `data: ${JSON.stringify({ type, ...data })}\n\n`;
+    for (const res of clients) res.write(msg);
+  };
+  const setAi = (st) => {
+    aiStatus = st;
+    emit('ai', st);
+  };
+
+  const party = () => {
+    const c = store.get();
+    return { host: c.host, title: partyTitle(c.host), sign: signText(c.host), capacity: c.capacity };
+  };
+
+  // ---------- servicios (se rehacen cuando cambian los ajustes) ----------
+  const assets = createAssets({
+    dataDir,
+    onProgress: (job) => {
+      emit('download', job);
+      if (job.state === 'listo') onAssetReady(job);
+    },
+  });
+  const localTts = createLocalTts({ voicesDir: assets.voicesDir });
+  const svc = { judge: null, speak: null, voices: null, llm: null, tiktok: null, modelPath: null };
+
+  const noModelJudge = createJudge({ complete: async () => { throw new Error('IA sin modelo: descárgalo en Ajustes'); } });
+
+  async function applyAi(force = false) {
+    const c = store.get();
+    const key = JSON.stringify([c.ai.engine, c.ai.model, c.ai.customModel, c.ai.ollamaUrl, c.ai.ollamaModel]);
+    if (!force && svc.aiKey === key) return;
+    svc.aiKey = key;
+    await svc.llm?.dispose();
+    svc.llm = null;
+    const system = () => buildSystemPrompt(store.get());
+    if (c.ai.engine === 'ollama') {
+      svc.judge = createJudge({ url: c.ai.ollamaUrl, model: c.ai.ollamaModel, system });
+      setAi({ state: 'lista', detail: `Ollama (${c.ai.ollamaModel})` });
+      return;
+    }
+    const uri = assets.modelUri(c.ai);
+    const modelPath = await assets.modelPath(uri, svc.modelPath);
+    if (!modelPath) {
+      svc.judge = noModelJudge;
+      setAi({ state: 'sin modelo', detail: 'Falta descargar la IA en Ajustes. Mientras, el portero usa frases fijas.' });
+      return;
+    }
+    svc.modelPath = modelPath;
+    svc.llm = createLocalLlm({ modelPath, onStatus: setAi });
+    // La primera respuesta puede incluir la carga del modelo: margen amplio
+    svc.judge = createJudge({ complete: svc.llm.complete, timeoutMs: 90000, system });
+  }
+
+  function applyVoice() {
+    const c = store.get().voice;
+    const installed = assets.installedVoices();
+    let guardVoice = c.engine === 'integrada' ? c.guardVoice : c.externalVoice;
+    let guardSpeaker = c.engine === 'integrada' ? c.guardSpeaker : undefined;
+    if (c.engine === 'integrada' && !installed.some((v) => v.id === guardVoice)) {
+      guardVoice = installed[0]?.id; // si la voz elegida no está descargada, usa la primera que haya
+      guardSpeaker = 0;
+    }
+    const url = c.url || (c.engine === 'openai' ? 'http://127.0.0.1:8880' : c.engine === 'piper' ? 'http://127.0.0.1:5001' : '');
+    svc.speak = createTts({ engine: c.engine, url, voice: guardVoice, speaker: guardSpeaker, speed: c.speed, local: localTts });
+    svc.voices = createVoicePool({
+      engine: c.engine,
+      url: svc.speak.info.url || url,
+      guardVoice,
+      guardSpeaker,
+      manual: c.candidateVoices.length ? c.candidateVoices : undefined,
+      listLocal: () => assets.installedVoices(),
+    });
+    svc.voices.refresh();
+  }
+
+  function applyTikTok(force = false) {
+    const c = store.get().tiktok;
+    const key = JSON.stringify([c.user, c.apiKey]);
+    if (!force && svc.tiktokKey === key) return;
+    svc.tiktokKey = key;
+    svc.tiktok?.stop();
+    svc.tiktok = null;
+    if (!c.user) {
+      emit('tiktok', { state: 'apagado' });
+      return;
+    }
+    connectTikTok({
+      username: c.user,
+      signApiKey: c.apiKey || undefined,
+      onComment: (msg) => game.addComment(msg),
+      onStatus: (st) => emit('tiktok', st),
+      onLimit,
+    }).then((conn) => {
+      if (svc.tiktokKey === key) svc.tiktok = conn;
+      else conn?.stop();
+    });
+  }
+
+  async function applyAll() {
+    const c = store.get();
+    game.capacity = c.capacity;
+    game.filter = c.filter;
+    setExtraBlocked(c.extraBlocked);
+    applyVoice();
+    applyTikTok();
+    emit('config', party());
+    emit('state', game.snapshot());
+    await applyAi();
+  }
+
+  function onAssetReady(job) {
+    if (job.kind === 'voice') applyVoice();
+    if (job.kind === 'model') {
+      svc.modelPath = job.path;
+      applyAi(true);
+    }
+  }
+
+  // ---------- juego ----------
+  const game = new Game({
+    emit,
+    judge: (p) => svc.judge(p),
+    speak: (text, opts) => svc.speak(text, opts),
+    pickVoice: () => svc.voices.pick(),
+    capacity: store.get().capacity,
+    filter: store.get().filter,
+  });
+
+  // Si se pierde TikTok por el límite de Euler Stream, llega la policía y termina la noche
+  let lastLimitLaunch = 0;
+  function onLimit(info) {
+    if (!store.get().launchOnLimit) return false;
+    if (Date.now() - lastLimitLaunch < 120000) return false;
+    lastLimitLaunch = Date.now();
+    console.warn(`[juego] sin conexión con TikTok${info.simulated ? ' (simulado)' : ''}: ¡redada policial!`);
+    game.requestLaunch('¡Los vecinos han llamado a la policía!');
+    return true;
+  }
+
+  function setupStatus() {
+    const installed = assets.installedVoices();
+    const c = store.get();
+    return {
+      aiReady: c.ai.engine === 'ollama' || Boolean(svc.modelPath),
+      voicesReady: c.voice.engine !== 'integrada' || installed.length > 0,
+      tiktokReady: Boolean(c.tiktok.user),
+    };
+  }
+
+  function fullConfig() {
+    const installed = new Set(assets.installedVoices().map((v) => v.id));
+    return {
+      config: store.get(),
+      party: party(),
+      models: MODELS,
+      voices: VOICES.map((v) => ({ ...v, installed: installed.has(v.id) })),
+      recommendedVoices: RECOMMENDED_VOICES,
+      ai: aiStatus,
+      tiktok: tiktokStatus,
+      jobs: assets.jobs(),
+      setup: setupStatus(),
+      dataDir,
+    };
+  }
+
+  // ---------- API ----------
+  const getRoutes = {
+    '/api/config': () => fullConfig(),
+    '/api/party': () => party(),
+  };
+
+  const actions = {
+    '/api/comment': (b) => game.addComment({ userId: b.userId || b.name, name: b.name, comment: b.comment }),
+    '/api/filter': async (b) => {
+      await store.save({ filter: b.value === 'todo' ? 'todo' : 'frases' });
+      game.filter = store.get().filter;
+      emit('state', game.snapshot());
+    },
+    '/api/ack': (b) => game.ack(String(b.key)),
+    '/api/decide': (b) => game.decide(b.accept),
+    '/api/pause': (b) => game.setPaused(b.value),
+    '/api/manual': (b) => game.setManual(b.value),
+    '/api/remove': (b) => game.remove(Number(b.id)),
+    '/api/launch': () => game.requestLaunch(),
+    '/api/simulate-limit': () => onLimit({ simulated: true }),
+    '/api/config': async (b) => {
+      await store.save(b);
+      await applyAll();
+      return fullConfig();
+    },
+    '/api/reconnect': () => applyTikTok(true),
+    '/api/download': (b) => {
+      if (b.kind === 'model') {
+        const c = store.get();
+        const key = b.id || c.ai.model;
+        const uri = key === 'personalizado' ? c.ai.customModel : MODELS[key]?.uri;
+        if (!uri) return false;
+        assets.downloadModel(key, uri);
+      } else if (b.kind === 'voice') {
+        assets.downloadVoice(String(b.id));
+      } else return false;
+    },
+    // Todo lo recomendado de una vez: IA + 4 voces (de una en una para no saturar la conexión)
+    '/api/download-recommended': () => {
+      (async () => {
+        const c = store.get();
+        if (c.ai.engine === 'integrada' && !svc.modelPath) {
+          await assets.downloadModel(c.ai.model, assets.modelUri(c.ai));
+        }
+        for (const id of RECOMMENDED_VOICES) {
+          if (!assets.installedVoices().some((v) => v.id === id)) await assets.downloadVoice(id);
+        }
+      })();
+    },
+    '/api/delete-voice': async (b) => {
+      localTts.forget(String(b.id));
+      const ok = await assets.deleteVoice(String(b.id));
+      applyVoice();
+      return ok;
+    },
+    // Probar una voz desde Ajustes: la del portero o cualquier otra
+    '/api/say': async (b) => {
+      const text = clean(b.text, 200) || 'Pasa. Hoy el listón está en el suelo y tú lo has pisado con estilo.';
+      const r = await svc.speak.synth(text, b.voice ? { voice: String(b.voice), speaker: b.speaker ?? 0 } : {});
+      return { ...svc.speak.info, audio: r?.audio ?? null, ms: r?.ms ?? null, seconds: r?.seconds ?? null };
+    },
+  };
+
+  const server = http.createServer(async (req, res) => {
+    // Solo peticiones a localhost: evita que otra web abierta controle el juego.
+    if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host || '')) return res.writeHead(403).end();
+    const { pathname } = new URL(req.url, 'http://localhost');
+
+    if (pathname === '/events') {
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+      res.write(`data: ${JSON.stringify({ type: 'hello', ...game.snapshot(), tiktok: tiktokStatus, ai: aiStatus, party: party(), setup: setupStatus() })}\n\n`);
+      clients.add(res);
+      req.on('close', () => clients.delete(res));
+      return;
+    }
+
+    if (req.method === 'GET' && getRoutes[pathname]) {
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      return res.end(JSON.stringify(await getRoutes[pathname]()));
+    }
+
+    if (req.method === 'POST' && actions[pathname]) {
+      if (!req.headers['content-type']?.startsWith('application/json')) return res.writeHead(415).end();
+      let body = '';
+      for await (const chunk of req) {
+        body += chunk;
+        if (body.length > 20000) return res.writeHead(413).end();
+      }
+      try {
+        const result = await actions[pathname](JSON.parse(body || '{}'));
+        res.writeHead(200, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ ok: result !== false, ...(result && typeof result === 'object' ? result : {}) }));
+      } catch (err) {
+        console.error('[api]', pathname, err);
+        return res.writeHead(400).end();
+      }
+    }
+
+    const file = path.join(PUBLIC, pathname === '/' ? 'index.html' : path.normalize(pathname));
+    if (!file.startsWith(PUBLIC + path.sep)) return res.writeHead(404).end();
+    try {
+      const data = await readFile(file);
+      res.writeHead(200, { 'content-type': `${TYPES[path.extname(file)] || 'application/octet-stream'}; charset=utf-8` });
+      res.end(data);
+    } catch {
+      res.writeHead(404).end('No encontrado');
+    }
+  });
+
+  // Si el puerto está ocupado, prueba los siguientes
+  const actualPort = await new Promise((resolve, reject) => {
+    let p = port;
+    const tryListen = () => {
+      server.once('error', (err) => {
+        if (err.code === 'EADDRINUSE' && p < port + 20) {
+          p++;
+          tryListen();
+        } else reject(err);
+      });
+      server.listen(p, '127.0.0.1', () => resolve(p));
+    };
+    tryListen();
+  });
+
+  await applyAll();
+
+  let demoTimer = null;
+  if (demo) {
+    let i = 0;
+    const feed = () => {
+      const n = i++;
+      game.addComment({ userId: `demo${n}`, name: DEMO_NAMES[n % DEMO_NAMES.length], comment: DEMO_LINES[(n * 5) % DEMO_LINES.length] });
+    };
+    for (let k = 0; k < 8; k++) feed();
+    demoTimer = setInterval(() => game.queue.length < 10 && feed(), 3500);
+  }
+
+  return {
+    url: `http://localhost:${actualPort}`,
+    port: actualPort,
+    store,
+    setup: setupStatus,
+    async close() {
+      clearInterval(demoTimer);
+      svc.tiktok?.stop();
+      await svc.llm?.dispose();
+      for (const res of clients) res.end();
+      await new Promise((r) => server.close(r));
+    },
+  };
+}

@@ -1,0 +1,12 @@
+La fiesta del Crack
+Copyright (C) 2026 sus autores
+
+Este programa es software libre: puedes redistribuirlo y/o modificarlo bajo los
+términos de la Licencia Pública General Affero de GNU (AGPL) publicada por la
+Free Software Foundation, versión 3.
+
+Se distribuye con la esperanza de que sea útil, pero SIN NINGUNA GARANTÍA.
+Texto completo de la licencia: https://www.gnu.org/licenses/agpl-3.0.html
+
+Incluye TikTok-Live-Connector (AGPL-3.0), node-llama-cpp (MIT) y sherpa-onnx
+(Apache-2.0), cada uno con su propia licencia dentro de node_modules.

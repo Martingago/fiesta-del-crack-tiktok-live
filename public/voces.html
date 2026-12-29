@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Elegir voz del portero</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 760px; margin: 0 auto; padding: 16px; background: #14111f; color: #eee; }
+  input, button, select { font: inherit; padding: 8px 12px; border-radius: 8px; border: 0; }
+  button { cursor: pointer; background: #3a3358; color: #fff; }
+  textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 10px; border-radius: 8px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  td { padding: 6px; border-bottom: 1px solid #2c2640; }
+  code { background: #221d35; padding: 2px 6px; border-radius: 4px; user-select: all; }
+  .box { background: #221d35; border-radius: 10px; padding: 12px; margin: 12px 0; }
+  label { margin-right: 14px; }
+</style>
+</head>
+<body>
+<h2>Voz del portero</h2>
+<textarea id="text" rows="2">Pasa. Hoy el listón está en el suelo y tú lo has pisado con estilo.</textarea>
+
+<div class="box">
+  <h3>Voz del servidor (Piper o Kokoro)</h3>
+  <p id="server">Pulsa para probar la que tienes configurada en <code>.env</code>.</p>
+  <button id="say">▶ Probar voz del servidor</button>
+</div>
+
+<div class="box">
+  <h3>Voces del navegador</h3>
+  <p>Se usan cuando no hay voz de servidor. Dependen del navegador: OBS y TikTok LIVE Studio pueden tener otras distintas a Chrome, así que abre esta página también desde ahí para ver cuáles tienen.</p>
+  <label>Velocidad <input id="rate" type="range" min="0.6" max="1.6" step="0.05" value="1.1"> <span id="rateV">1.1</span></label>
+  <label>Tono <input id="pitch" type="range" min="0.3" max="1.8" step="0.05" value="1"> <span id="pitchV">1</span></label>
+  <label><input id="all" type="checkbox"> mostrar todos los idiomas</label>
+  <table id="list"></table>
+  <p>URL para la pantalla del directo:<br><code id="url">http://localhost:3000/</code></p>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+let chosen = '';
+function url() {
+  const p = new URLSearchParams();
+  if (chosen) p.set('voz', chosen);
+  if ($('rate').value !== '1.1') p.set('velocidad', $('rate').value);
+  if ($('pitch').value !== '1') p.set('tono', $('pitch').value);
+  $('url').textContent = `${location.origin}/${p.size ? '?' + p : ''}`;
+}
+function say(voice) {
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance($('text').value);
+  u.voice = voice; u.lang = voice.lang; u.rate = +$('rate').value; u.pitch = +$('pitch').value;
+  speechSynthesis.speak(u);
+}
+function list() {
+  const voices = speechSynthesis.getVoices().filter((v) => $('all').checked || v.lang.startsWith('es'));
+  $('list').replaceChildren(...voices.map((v) => {
+    const tr = document.createElement('tr');
+    const play = document.createElement('button'), pick = document.createElement('button');
+    play.textContent = '▶'; play.onclick = () => say(v);
+    pick.textContent = 'Usar'; pick.onclick = () => { chosen = v.name; url(); };
+    tr.innerHTML = `<td></td><td>${v.lang}${v.localService ? '' : ' · en línea'}</td><td></td><td></td>`;
+    tr.children[0].textContent = v.name;
+    tr.children[2].append(play); tr.children[3].append(pick);
+    return tr;
+  }));
+  if (!voices.length) $('list').innerHTML = '<tr><td>Este navegador no tiene voces en español.</td></tr>';
+}
+speechSynthesis.onvoiceschanged = list; list();
+$('all').onchange = list;
+for (const id of ['rate', 'pitch']) $(id).oninput = () => { $(id + 'V').textContent = $(id).value; url(); };
+$('say').onclick = async () => {
+  $('server').textContent = 'Generando…';
+  const r = await (await fetch('/api/say', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: $('text').value }) })).json();
+  if (!r.audio) { $('server').textContent = `No responde el motor "${r.engine}" en ${r.url}. Se usará la voz del navegador.`; return; }
+  $('server').textContent = `Motor ${r.engine}${r.voice ? ', voz ' + r.voice : ''}: ${(r.ms / 1000).toFixed(2)} s para ${r.seconds?.toFixed(1)} s de audio.`;
+  new Audio(r.audio).play();
+};
+</script>
+</body>
+</html>
