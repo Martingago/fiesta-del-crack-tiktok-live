@@ -1,7 +1,8 @@
 // Servidor de la app: escena, panel, ajustes y API. Lo usan tanto la app de escritorio
 // (electron/main.cjs) como el modo desarrollo (node server.js).
 import http from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { readFile, mkdir } from 'node:fs/promises';
+import { createWriteStream, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Game } from './game.js';
@@ -26,7 +27,32 @@ const DEMO_LINES = [
   'Bailo la macarena mejor que nadie en este barrio', 'Soy fontanero, que con 300 personas el váter no aguanta', 'Traigo un DJ todavía más alienígena',
 ];
 
+// Copia todo lo que sale por consola a <datos>/app.log (la app instalada no tiene consola)
+let logging = false;
+async function startLog(dataDir) {
+  if (logging) return;
+  logging = true;
+  await mkdir(dataDir, { recursive: true });
+  const file = path.join(dataDir, 'app.log');
+  let flags = 'a';
+  try {
+    if (statSync(file).size > 2e6) flags = 'w';
+  } catch {}
+  const out = createWriteStream(file, { flags });
+  out.write(`\n===== ${new Date().toLocaleString('es-ES')} · Node ${process.versions.node}${process.versions.electron ? ` · Electron ${process.versions.electron}` : ''} · ${process.platform} ${process.arch} =====\n`);
+  for (const level of ['log', 'warn', 'error']) {
+    const original = console[level].bind(console);
+    console[level] = (...args) => {
+      original(...args);
+      out.write(`${new Date().toLocaleTimeString('es-ES')} ${level === 'log' ? '' : level.toUpperCase() + ' '}${args.map((a) => (a instanceof Error ? a.stack : typeof a === 'string' ? a : JSON.stringify(a))).join(' ')}\n`);
+    };
+  }
+  process.on('uncaughtException', (err) => console.error('[sin capturar]', err));
+  process.on('unhandledRejection', (err) => console.error('[promesa sin capturar]', err));
+}
+
 export async function startApp({ dataDir, port = 3000, demo = false, logChat = true } = {}) {
+  await startLog(dataDir);
   const store = createConfigStore(dataDir);
   await store.load();
 
@@ -262,7 +288,7 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
     '/api/say': async (b) => {
       const text = clean(b.text, 200) || 'Pasa. Hoy el listón está en el suelo y tú lo has pisado con estilo.';
       const r = await svc.speak.synth(text, b.voice ? { voice: String(b.voice), speaker: b.speaker ?? 0 } : {});
-      return { ...svc.speak.info, audio: r?.audio ?? null, ms: r?.ms ?? null, seconds: r?.seconds ?? null };
+      return { ...svc.speak.info, audio: r?.audio ?? null, ms: r?.ms ?? null, seconds: r?.seconds ?? null, error: r ? null : svc.speak.lastError };
     },
   };
 

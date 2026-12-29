@@ -37,16 +37,33 @@ export function toWav(samples, sampleRate) {
   return buf;
 }
 
+// Carga la librería; si falla, intenta cargar el binario directamente para saber el motivo real
+// (sherpa-onnx-node solo dice "Could not find" y oculta el error de Windows).
+function loadSherpa() {
+  try {
+    return require('sherpa-onnx-node');
+  } catch (err) {
+    let detail = '';
+    try {
+      require(`sherpa-onnx-${process.platform === 'win32' ? 'win' : process.platform}-${process.arch}/sherpa-onnx.node`);
+    } catch (inner) {
+      detail = inner.message;
+    }
+    throw new Error(`No se pudo cargar la librería de voz. ${detail || err.message.split('\n')[0]}`);
+  }
+}
+
 export function createLocalTts({ voicesDir }) {
   let sherpa = null;
   const engines = new Map();
 
   function engine(id) {
     if (engines.has(id)) return engines.get(id);
-    sherpa ??= require('sherpa-onnx-node');
+    sherpa ??= loadSherpa();
     const dir = voiceDir(voicesDir, id);
     const model = readdirSync(dir).find((f) => f.endsWith('.onnx'));
     if (!model) throw new Error(`La voz ${id} no está descargada`);
+    if (!id) throw new Error('No hay ninguna voz elegida o descargada');
     const tts = new sherpa.OfflineTts({
       model: {
         vits: { model: path.join(dir, model), tokens: path.join(dir, 'tokens.txt'), dataDir: path.join(dir, 'espeak-ng-data') },
@@ -64,11 +81,28 @@ export function createLocalTts({ voicesDir }) {
     // Devuelve un WAV (Buffer)
     async synth(text, { voice, speaker = 0, speed = 1 }) {
       const tts = engine(voice);
-      const sid = Number(speaker) || 0;
-      // Se pasan ambos formatos: las versiones nuevas leen generationConfig, las antiguas sid/speed
-      const req = { text, sid, speed, generationConfig: { sid, speed } };
-      const audio = tts.generateAsync ? await tts.generateAsync(req) : tts.generate(req);
-      return toWav(audio.samples, audio.sampleRate);
+      const sid = Math.min(Number(speaker) || 0, Math.max(0, (tts.numSpeakers || 1) - 1));
+      // enableExternalBuffer: false -> el audio se copia a memoria normal. Electron no admite
+      // "external buffers" (memoria que pertenece a la librería) y sin esto falla con
+      // "External buffers are not allowed" / "TTS settlement failed".
+      const base = { text, sid, speed, enableExternalBuffer: false };
+      // Varias formas de pedir el audio, de la más moderna a la más simple: si una falla, se prueba la siguiente
+      const attempts = [
+        ['async', () => tts.generateAsync({ ...base, onProgress: () => 1 })],
+        ['async+config', () => tts.generateAsync({ text, enableExternalBuffer: false, generationConfig: { sid, speed }, onProgress: () => 1 })],
+        ['sync', () => tts.generate(base)],
+      ];
+      const errors = [];
+      for (const [name, run] of attempts) {
+        try {
+          const audio = await run();
+          if (audio?.samples?.length) return toWav(audio.samples, audio.sampleRate);
+          errors.push(`${name}: audio vacío`);
+        } catch (err) {
+          errors.push(`${name}: ${err.message}`);
+        }
+      }
+      throw new Error(`No se pudo generar la voz ${voice} (${errors.join(' | ')})`);
     },
     numSpeakers(voice) {
       try {

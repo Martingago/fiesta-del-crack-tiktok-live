@@ -39,6 +39,7 @@ export function createTts({ engine = 'piper', url, voice, speaker, model, speed 
         warned = false;
         return { audio: `data:audio/wav;base64,${buf.toString('base64')}`, ms, seconds };
       } catch (err) {
+        speak.lastError = err.message;
         if (!warned) console.warn(`[voz] voz integrada no disponible (${err.message}); uso la voz del navegador`);
         warned = true;
         return null;
@@ -64,6 +65,7 @@ export function createTts({ engine = 'piper', url, voice, speaker, model, speed 
         signal: AbortSignal.timeout(timeoutMs),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
+      speak.lastError = null;
       const buf = Buffer.from(await res.arrayBuffer());
       const ms = performance.now() - t0, seconds = wavSeconds(buf);
       const who = opts.voice || opts.speaker ? ` (${opts.voice || v || ''}${sp ? '#' + sp : ''})` : '';
@@ -71,6 +73,7 @@ export function createTts({ engine = 'piper', url, voice, speaker, model, speed 
       warned = false;
       return { audio: `data:audio/wav;base64,${buf.toString('base64')}`, ms, seconds };
     } catch (err) {
+      speak.lastError = `${engine} no responde en ${url}: ${err.message}`;
       if (!warned) console.warn(`[voz] ${engine} no responde en ${url} (${err.message}); uso la voz del navegador`);
       warned = true;
       return null;
@@ -78,6 +81,7 @@ export function createTts({ engine = 'piper', url, voice, speaker, model, speed 
   }
   const speak = async (text, opts) => (await synth(text, opts))?.audio ?? null;
   speak.synth = synth;
+  speak.lastError = null;
   speak.info = { engine, url: url && engine !== 'integrada' && engine !== 'navegador' ? endpoint(engine, url) : null, voice: voice || null, speaker: speaker ?? null };
   return speak;
 }

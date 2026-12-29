@@ -379,13 +379,15 @@ async function testVoice(voice, speaker) {
   $('testInfo').textContent = 'Generando…';
   const r = await post('/api/say', voice ? { voice, speaker } : {});
   if (!r.audio) {
-    $('testInfo').textContent = 'Sin voz de la app: se usará la del ordenador.';
+    $('testInfo').textContent = r.error ? `❌ ${r.error}` : 'Sin voz de la app: se usará la del ordenador.';
+    $('testInfo').className = r.error ? 'hint bad' : 'hint';
     const u = new SpeechSynthesisUtterance('Pasa. Hoy el listón está en el suelo y tú lo has pisado con estilo.');
     u.lang = 'es-ES';
     speechSynthesis.speak(u);
     return;
   }
   $('testInfo').textContent = `Generada en ${(r.ms / 1000).toFixed(2)} s`;
+  $('testInfo').className = 'hint';
   new Audio(r.audio).play();
 }
 
