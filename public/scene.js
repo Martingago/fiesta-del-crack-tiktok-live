@@ -269,6 +269,20 @@ export function makePerson(seed, { shirt, pants = 0x22202e } = {}) {
   return { root, body, head, hair, skin, arms, legs, phase: seed, walking: false, sad: false, happy: false };
 }
 
+// Corona dorada para los que regalan (encima del pelo)
+export function addCrown(p) {
+  if (p.crown) return;
+  const c = group(0, 0.36, -0.02);
+  c.add(N('cyl', 0xffc928, 0, 0, 0, 0.46, 0.14, 0.46, { glow: 0.45 }));
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * Math.PI * 2;
+    c.add(N('box', 0xffc928, Math.sin(a) * 0.19, 0.12, Math.cos(a) * 0.19, 0.09, 0.16, 0.09, { glow: 0.45, rot: [0, a, 0] }));
+    c.add(N('sphere', k % 2 ? 0xff2b5e : 0x22e5ff, Math.sin(a) * 0.235, 0.0, Math.cos(a) * 0.235, 0.07, 0.07, 0.07, { glow: 1 }));
+  }
+  p.head.add(c);
+  p.crown = c;
+}
+
 // Cuatro bailes: cada invitado tiene uno (p.dance) y su propio ritmo (p.phase, p.tempo)
 export const DANCES = 4;
 function dance(p, t) {

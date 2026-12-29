@@ -39,6 +39,7 @@
 <button id="filter">Filtro: propuestas</button>
 <button id="repeatBtn" title="Permitir que la misma persona vuelva a la cola">🔁 Repetir: no</button>
 <button id="botsBtn" title="Invitados de relleno (🤖) cuando hay poca gente">🤖 Relleno: no</button>
+<button id="testGift" title="Simula que el primero real de la cola (sin 🤖) envía un regalo: se adelanta y lleva corona">👑 Probar regalo</button>
 <button id="simLimit" title="Prueba lo que pasa cuando se alcanza el límite de Euler Stream: llega la policía">Simular límite (policía)</button>
 <div id="vol">
   <b>🔊 Volumen</b>
@@ -70,13 +71,13 @@ function draw() {
   $('#repeatBtn').textContent = `🔁 Repetir: ${state.allowRepeat ? 'sí' : 'no'}`;
   $('#botsBtn').textContent = `🤖 Relleno: ${state.bots?.enabled ? `sí (${state.bots.perMinute}/min)` : 'no'}`;
   const c = state.current;
-  $('#now').textContent = c ? `${c.name}: “${c.comment}”` + (suggestion ? ` — IA sugiere ${suggestion.accept ? 'ENTRA' : 'FUERA'}: ${suggestion.reason}` : '') : 'Nadie en la puerta';
+  $('#now').textContent = c ? `${c.vip ? '👑 ' : ''}${c.name}: “${c.comment}”` + (suggestion ? ` — IA sugiere ${suggestion.accept ? 'ENTRA' : 'FUERA'}: ${suggestion.reason}` : '') : 'Nadie en la puerta';
   $('#queue').replaceChildren(...state.queue.map((p) => {
     const li = document.createElement('li');
     const b = document.createElement('button');
     b.textContent = 'quitar';
     b.onclick = () => post('/api/remove', { id: p.id });
-    li.append(`${p.bot ? '🤖 ' : ''}${p.name}: ${p.comment} `, b);
+    li.append(`${p.bot ? '🤖 ' : p.vip ? '👑 ' : ''}${p.name}: ${p.comment} `, b);
     return li;
   }));
 }
@@ -138,6 +139,10 @@ function addLog(e) {
 $('#onlyOk').onchange = () => { for (const li of $('#log').children) li.hidden = $('#onlyOk').checked && !li.dataset.ok; };
 $('#clearLog').onclick = () => { $('#log').replaceChildren(); total = accepted = 0; $('#logCount').textContent = ''; };
 $('#simLimit').onclick = () => post('/api/simulate-limit');
+$('#testGift').onclick = async () => {
+  const r = await post('/api/test-gift').then((x) => x.json()).catch(() => null);
+  if (r && r.ok === false) alert(r.error);
+};
 $('#repeatBtn').onclick = () => post('/api/repeat', { value: !state.allowRepeat });
 $('#botsBtn').onclick = () => post('/api/bots', { enabled: !state.bots?.enabled });
 $('#filter').onclick = () => post('/api/filter', { value: state.filter === 'todo' ? 'frases' : 'todo' });
@@ -159,6 +164,13 @@ new EventSource('/events').onmessage = ({ data }) => {
   if (e.type === 'remove') state.queue = state.queue.filter((p) => p.id !== e.id);
   if (e.type === 'turn') { state.current = e; state.queue = state.queue.filter((p) => p.id !== e.id); suggestion = null; }
   if (e.type === 'suggestion') suggestion = e;
+  if (e.type === 'vip') {
+    for (const p of state.queue) if (e.ids?.includes(p.id)) p.vip = true;
+    if (e.promote) {
+      const i = state.queue.findIndex((p) => p.id === e.promote.id);
+      if (i >= 0) state.queue.splice(e.promote.pos, 0, ...state.queue.splice(i, 1));
+    }
+  }
   if (e.type === 'verdict') { state.current = null; suggestion = null; }
   draw();
 };

@@ -437,3 +437,66 @@ test('pista de baile: 100 puestos fijos, de delante hacia atrás y sin pisar pal
   const avgRow = (list) => list.reduce((s, x) => s + x.row, 0) / list.length;
   assert.ok(avgRow(FLOOR_SLOTS.slice(0, 20)) < avgRow(FLOOR_SLOTS.slice(-20)), 'los primeros entran delante');
 });
+
+test('regalos de TikTok: las rachas se cuentan al terminar y se suman los diamantes', async () => {
+  const { readGift } = await import('../src/tiktok.js');
+  const user = { userId: '77', uniqueId: 'ana_live', nickname: 'Ana' };
+  // racha de rosas: los mensajes intermedios no cuentan, el final sí (5 × 1)
+  assert.equal(readGift({ user, gift: { name: 'Rose', diamondCount: 1, combo: true }, repeatCount: 3, repeatEnd: 0 }), null);
+  assert.deepEqual(readGift({ user, gift: { name: 'Rose', diamondCount: 1, combo: true }, repeatCount: 5, repeatEnd: 1 }),
+    { userId: '77', handle: 'ana_live', name: 'Ana', giftName: 'Rose', count: 5, diamonds: 5 });
+  // regalo sin racha y formato antiguo de la librería
+  assert.equal(readGift({ user, gift: { name: 'Universe', diamondCount: 34999, combo: false }, repeatCount: 1 }).diamonds, 34999);
+  assert.equal(readGift({ uniqueId: 'pepe', giftName: 'Galaxy', diamondCount: 1000, giftType: 2, repeatCount: 1 }).diamonds, 1000);
+});
+
+test('regalos: quien regala se adelanta en la cola y lleva corona dentro, sin comprar la entrada', async () => {
+  const events = [];
+  const game = new Game({
+    judge: async () => ({ acepta: false, motivo: 'no', ofensivo: false }), speak: async () => null,
+    emit: (t, d) => { events.push({ type: t, ...d }); if (t === 'verdict') setImmediate(() => game.ack(`turn:${d.id}`)); },
+  });
+  game.filter = 'todo';
+  game.paused = true;
+  game.vip = { enabled: true, minDiamonds: 5 };
+  game.addComment({ userId: 'r1', name: 'Real1', comment: 'traigo hielo' });
+  game.addComment({ userId: 'b1', name: 'Bot1', comment: 'traigo globos', bot: true });
+  game.addComment({ userId: 'r2', name: 'Real2', comment: 'traigo música' });
+  game.addComment({ userId: 'r3', name: 'Real3', comment: 'traigo tarta' });
+  const names = () => game.queue.map((p) => p.name);
+  assert.deepEqual(names(), ['Real1', 'Real2', 'Real3', 'Bot1']);
+  // con menos diamondes del mínimo todavía no es VIP; los regalos se suman
+  assert.equal(game.addGift({ userId: 'r3', name: 'Real3', diamonds: 1 }), false);
+  assert.deepEqual(names(), ['Real1', 'Real2', 'Real3', 'Bot1']);
+  assert.equal(game.addGift({ userId: 'r3', name: 'Real3', diamonds: 4 }), true);
+  assert.deepEqual(names(), ['Real3', 'Real1', 'Real2', 'Bot1']);
+  const vipEv = events.find((e) => e.type === 'vip');
+  assert.deepEqual(vipEv.promote, { id: game.queue[0].id, pos: 0 });
+  // el segundo que regala va detrás del primer VIP, por delante del resto
+  game.addGift({ userId: 'r2', name: 'Real2', diamonds: 10 });
+  assert.deepEqual(names(), ['Real3', 'Real2', 'Real1', 'Bot1']);
+  // un VIP que comenta más tarde entra directamente delante
+  game.addGift({ userId: 'r9', name: 'Real9', diamonds: 10 });
+  game.addComment({ userId: 'r9', name: 'Real9', comment: 'traigo confeti' });
+  assert.deepEqual(names(), ['Real3', 'Real2', 'Real9', 'Real1', 'Bot1']);
+  assert.ok(game.snapshot().queue.find((p) => p.name === 'Real9').vip);
+  // el portero decide igual: este juez rechaza a todos, también al VIP
+  const first = game.queue[0];
+  game.setPaused(false);
+  await tick();
+  assert.equal(events.find((e) => e.type === 'verdict' && e.id === first.id).accept, false);
+});
+
+test('regalos: si ya está bailando, recibe la corona en la pista', async () => {
+  const { game, events } = setup({ filter: 'todo' });
+  game.addComment({ userId: 'z', name: 'Zoe', comment: 'yo cocino' });
+  await tick();
+  assert.equal(game.snapshot().inside[0].vip, false);
+  game.addGift({ userId: 'z', name: 'Zoe', diamonds: 1 });
+  assert.equal(game.snapshot().inside[0].vip, true);
+  assert.deepEqual(events.find((e) => e.type === 'vip').ids, [game.inside[0].id]);
+  // con las ventajas desactivadas, el regalo se registra pero no da prioridad
+  game.vip = { enabled: false, minDiamonds: 1 };
+  assert.equal(game.addGift({ userId: 'q', name: 'Q', diamonds: 100 }), false);
+  assert.equal(game.isVip('q'), false);
+});

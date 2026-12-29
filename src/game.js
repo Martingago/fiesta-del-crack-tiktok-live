@@ -8,6 +8,8 @@ export class Game {
     this.round = 1;
     this.saved = 0;
     this.inside = []; // invitados aceptados esta noche (la pista de baile), en orden de entrada
+    this.vip = { enabled: true, minDiamonds: 1 }; // ajustes de los que regalan
+    this.donors = new Map(); // userId -> { diamonds, vip } durante todo el directo (no se borra al acabar la noche)
     this.rejected = 0;
     this.paused = false;
     this.manual = false;
@@ -23,15 +25,15 @@ export class Game {
       round: this.round,
       capacity: this.capacity,
       saved: this.saved,
-      inside: this.inside,
+      inside: this.inside.map(({ id, name, bot, vip }) => ({ id, name, bot, vip: Boolean(vip) })),
       rejected: this.rejected,
       paused: this.paused,
       manual: this.manual,
       filter: this.filter,
       allowRepeat: Boolean(this.allowRepeat),
       bots: this.bots ?? null,
-      current: this.current && { id: this.current.id, name: this.current.name, comment: this.current.comment },
-      queue: this.queue.map(({ id, name, comment, bot }) => ({ id, name, comment, bot })),
+      current: this.current && { id: this.current.id, name: this.current.name, comment: this.current.comment, vip: Boolean(this.current.vip) },
+      queue: this.queue.map(({ id, name, comment, bot, vip }) => ({ id, name, comment, bot, vip: Boolean(vip) })),
     };
   }
 
@@ -57,17 +59,64 @@ export class Game {
     this.seen.add(userId); // una oportunidad por persona y vuelo
     let shown = clean(name, 20);
     if (!shown || isBlocked(shown)) shown = `Humano ${this.nextId}`;
-    const person = { id: this.nextId++, userId, name: shown, comment: text, bot, ...(typeof verdict === 'boolean' && { forced: verdict }) };
-    // Los comentarios reales se cuelan por delante de los invitados de relleno
-    let pos = this.queue.length;
-    if (!bot) {
-      const firstBot = this.queue.findIndex((p) => p.bot);
-      if (firstBot >= 0) pos = firstBot;
-    }
+    const vip = !bot && this.isVip(userId);
+    const person = { id: this.nextId++, userId, name: shown, comment: text, bot, vip, ...(typeof verdict === 'boolean' && { forced: verdict }) };
+    // Orden de la cola: los que han regalado, luego los comentarios reales y al final los invitados de relleno
+    const pos = this.queuePos(person);
     this.queue.splice(pos, 0, person);
-    log(true, `${bot ? 'invitado de relleno · ' : ''}en cola (puesto ${pos + 1})`);
-    this.emit('join', { id: person.id, name: person.name, comment: person.comment, bot, pos });
+    log(true, `${bot ? 'invitado de relleno · ' : vip ? '👑 ' : ''}en cola (puesto ${pos + 1})`);
+    this.emit('join', { id: person.id, name: person.name, comment: person.comment, bot, vip, pos });
     this.tick();
+    return true;
+  }
+
+  // Puesto donde entra alguien en la cola según su prioridad (entre iguales, por orden de llegada)
+  queuePos(person) {
+    const rank = (p) => (p.vip ? 0 : p.bot ? 2 : 1);
+    const after = this.queue.findIndex((p) => rank(p) > rank(person));
+    return after < 0 ? this.queue.length : after;
+  }
+
+  isVip(userId) {
+    return Boolean(this.vip.enabled && this.donors.get(String(userId))?.vip);
+  }
+
+  // Regalo de TikTok. Al llegar al mínimo de diamantes, la persona pasa a VIP para todo el directo:
+  // si está en la cola se adelanta, y si ya está dentro lleva corona. El veredicto del portero no cambia.
+  addGift({ userId, name, handle, giftName = 'regalo', count = 1, diamonds = 0 }) {
+    if (!userId) return false;
+    const id = String(userId);
+    const d = this.donors.get(id) ?? { diamonds: 0, vip: false };
+    d.diamonds += Math.max(0, Number(diamonds) || 0);
+    this.donors.set(id, d);
+    const shown = clean(name, 24) || handle || '?';
+    const what = `🎁 ${giftName}${count > 1 ? ` ×${count}` : ''}`;
+    if (!this.vip.enabled) {
+      this.emit('incoming', { at: Date.now(), name: shown, comment: what, accepted: true, reason: 'regalo (ventajas VIP desactivadas)' });
+      return false;
+    }
+    if (d.vip || d.diamonds < this.vip.minDiamonds) {
+      const reason = d.vip ? 'regalo · ya es VIP 👑' : `regalo · lleva ${d.diamonds} de ${this.vip.minDiamonds} 💎 para ser VIP`;
+      this.emit('incoming', { at: Date.now(), name: shown, comment: what, accepted: true, reason });
+      return false;
+    }
+    d.vip = true;
+    const ids = [];
+    // en la cola: sube por delante de los que no han regalado
+    const i = this.queue.findIndex((p) => p.userId === id && !p.bot);
+    let moved = null;
+    if (i >= 0) {
+      const [p] = this.queue.splice(i, 1);
+      p.vip = true;
+      const pos = this.queuePos(p);
+      this.queue.splice(pos, 0, p);
+      ids.push(p.id);
+      moved = { id: p.id, pos };
+    }
+    if (this.current?.userId === id) { this.current.vip = true; ids.push(this.current.id); }
+    for (const g of this.inside) if (g.userId === id) { g.vip = true; ids.push(g.id); }
+    this.emit('incoming', { at: Date.now(), name: shown, comment: what, accepted: true, reason: moved ? `👑 VIP: sube al puesto ${moved.pos + 1} de la cola` : '👑 VIP: corona en la fiesta' });
+    this.emit('vip', { ids, name: shown, ...(moved && { promote: moved }) });
     return true;
   }
 
@@ -155,7 +204,7 @@ export class Game {
         this.emit('incoming', { at: Date.now(), name: person.name, comment: person.comment, accepted: false, reason: 'la IA lo marcó como ofensivo' });
         return;
       }
-      this.emit('turn', { id: person.id, name: person.name, comment: person.comment, bot: person.bot, speech: commentSpeech, audio: commentAudio });
+      this.emit('turn', { id: person.id, name: person.name, comment: person.comment, bot: person.bot, vip: Boolean(person.vip), speech: commentSpeech, audio: commentAudio });
 
       let accept = verdict.acepta;
       let reason = verdict.motivo;
@@ -174,7 +223,7 @@ export class Game {
 
       if (accept) {
         this.saved++;
-        this.inside.push({ id: person.id, name: person.name, bot: Boolean(person.bot) });
+        this.inside.push({ id: person.id, userId: person.userId, name: person.name, bot: Boolean(person.bot), vip: Boolean(person.vip || (!person.bot && this.isVip(person.userId))) });
       } else this.rejected++;
       const shown = this.wait(`turn:${person.id}`, this.ackTimeoutMs);
       this.emit('verdict', {

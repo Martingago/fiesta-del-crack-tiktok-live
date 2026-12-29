@@ -113,6 +113,15 @@
     </section>
 
     <section>
+      <h2>👑 Los que regalan</h2>
+      <p class="hint">Quien envía un regalo en el directo se adelanta en la cola (por delante de los que no han regalado) y en la fiesta lleva corona y su nombre en dorado, siempre visible. Le dura todo el directo. El Toni le juzga igual que a todos: el regalo no compra la entrada.</p>
+      <label class="check"><input type="checkbox" id="vipEnabled"> Activar ventajas para los que regalan</label>
+      <label for="vipMin">Diamantes necesarios (sumando todos sus regalos)</label>
+      <input type="number" id="vipMin" min="1" max="100000">
+      <div class="hint">1 = cualquier regalo, incluida una rosa. Desde el panel puedes probarlo con «Probar regalo».</div>
+    </section>
+
+    <section>
       <h2>📱 TikTok</h2>
       <label for="tiktokUser">Tu usuario de TikTok</label>
       <input type="text" id="tiktokUser" placeholder="@tu_usuario">
@@ -374,6 +383,8 @@ function fill() {
   $('acceptRate').value = c.ai.acceptRate;
   $('tone').value = c.ai.tone || 'suave';
   $('botsEnabled').checked = c.bots.enabled;
+  $('vipEnabled').checked = c.vip.enabled;
+  $('vipMin').value = c.vip.minDiamonds;
   $('botsRate').value = c.bots.perMinute;
   $('botsMode').value = c.bots.mode;
   $('botsAccept').value = c.bots.acceptRate ?? 30;
@@ -403,6 +414,7 @@ function collect() {
     launchOnLimit: $('launchOnLimit').checked,
     allowRepeat: $('allowRepeat').checked,
     extraBlocked: $('extraBlocked').value,
+    vip: { enabled: $('vipEnabled').checked, minDiamonds: Number($('vipMin').value) },
     bots: { enabled: $('botsEnabled').checked, perMinute: Number($('botsRate').value), mode: $('botsMode').value, acceptRate: Number($('botsAccept').value) },
     tiktok: { user: $('tiktokUser').value, apiKey: $('tiktokKey').value, roomId: $('tiktokRoom').value },
     ai: {

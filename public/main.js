@@ -100,9 +100,10 @@ function speak(audio, text, who = null) {
 }
 
 // ---------- personas ----------
-function addPerson({ id, name, bot }, pos) {
+function addPerson({ id, name, bot, vip }, pos) {
   const p = S.makePerson(id);
   p.id = id;
+  p.name = name;
   p.root.pos = [...pos];
   p.root.rot[1] = Math.PI;
   p.route = [];
@@ -113,6 +114,7 @@ function addPerson({ id, name, bot }, pos) {
   $('labels').append(p.label);
   S.scene.add(p.root);
   people.set(id, p);
+  if (vip) makeVip(p);
   return p;
 }
 
@@ -122,10 +124,22 @@ const rand = (a, b) => a + Math.random() * (b - a);
 let labelTimer = 0, labelTurn = 0; // turnos de nombres (ver updateFloorLabels)
 // Cada aceptado ocupa un puesto de los 100 y se queda bailando con su nombre hasta que acaba la noche.
 // Si el aforo es mayor de 100, el que lleva más tiempo dentro se va a la mansión y deja su sitio.
-const nameOf = ({ name, bot }) => {
+const nameOf = ({ name, bot, vip }) => {
   const short = Array.from(name).length > 12 ? `${Array.from(name).slice(0, 11).join('')}…` : name;
-  return bot ? `🤖 ${short}` : short;
+  return bot ? `🤖 ${short}` : vip ? `👑 ${short}` : short;
 };
+
+// Quien regala: corona en la cabeza y nombre dorado (en la pista, siempre visible)
+function makeVip(p) {
+  if (!p || p.vip) return;
+  p.vip = true;
+  S.addCrown(p);
+  p.label.textContent = nameOf({ name: p.name, bot: false, vip: true });
+  p.label.classList.add('vip');
+  p.label.classList.remove('oculto');
+  S.burst([p.root.pos[0], 2.6, p.root.pos[2]], 0xffc928, 26, { speed: 1.8, size: 0.16 });
+  labelTimer = 0;
+}
 // Generador fijo por invitado: el mismo baile y ritmo aunque se recargue la pantalla
 function seeded(id) {
   let x = (Number(id) * 2654435761) % 4294967296 || 1;
@@ -182,12 +196,14 @@ function restoreFloor(inside = []) {
     entries++;
     const p = makeGuest(g, slot.pos);
     startDancing(p, slot);
+    if (g.vip) makeVip(p);
   }
 }
 
-function makeGuest({ id, name, bot }, pos) {
+function makeGuest({ id, name, bot, vip }, pos) {
   const p = S.makePerson(id);
   p.id = id;
+  p.name = name;
   p.root.pos = [...pos];
   p.route = [];
   p.label = document.createElement('div');
@@ -331,7 +347,7 @@ async function turn(e) {
   await walk(p, [S.DESK]);
   p.root.rot[1] = Math.PI * 0.75; // mira al guardia
   // el candidato dice su mensaje con su propia voz; luego responde el guardia (verdict)
-  card('say', e.bot ? `🤖 ${e.name} · invitado de la casa` : e.name, `“${e.comment}”`);
+  card('say', e.bot ? `🤖 ${e.name} · invitado de la casa` : e.vip || p.vip ? `👑 ${e.name} · VIP` : e.name, `“${e.comment}”`);
   await speak(e.audio, e.speech ?? e.comment, p);
 }
 
@@ -430,6 +446,27 @@ function reset(s) {
   arrangeQueue();
 }
 
+// Alguien ha regalado: corona al momento; si estaba en la cola, sube a su nuevo puesto
+function onVip(e) {
+  for (const id of e.ids ?? []) {
+    makeVip(people.get(id) ?? dancers.find((d) => d.id === id));
+    const q = order.find((x) => x.id === id);
+    if (q) q.vip = true;
+  }
+  if (e.promote) {
+    const i = order.findIndex((x) => x.id === e.promote.id);
+    if (i >= 0) {
+      const [q] = order.splice(i, 1);
+      order.splice(e.promote.pos, 0, q);
+      arrangeQueue();
+    }
+  }
+  card('gift', `👑 ${e.name} es VIP`, e.promote ? `¡Se adelanta al puesto ${e.promote.pos + 1} de la cola!` : '¡Corona en la fiesta!');
+  beep([784, 988, 1175, 1568], 'triangle', 0.1);
+  clearTimeout(onVip.timer);
+  onVip.timer = setTimeout(() => card('gift', null), 4000);
+}
+
 // Los eventos se animan de uno en uno; las altas en la cola son inmediatas.
 let chain = Promise.resolve();
 const then = (fn) => { chain = chain.then(fn).catch(console.error); };
@@ -438,6 +475,7 @@ source.onmessage = ({ data }) => {
   const e = JSON.parse(data);
   if (e.type === 'hello') then(() => reset(e));
   else if (e.type === 'join') { order.splice(e.pos ?? order.length, 0, e); arrangeQueue(true); }
+  else if (e.type === 'vip') onVip(e);
   else if (e.type === 'remove') {
     order = order.filter((q) => q.id !== e.id);
     const p = people.get(e.id);
@@ -460,7 +498,7 @@ let previewGuests = null;
 const preview = Number(new URLSearchParams(location.search).get('pista'));
 if (preview > 0) {
   const names = ['lucia_99', 'marco_bcn', 'sara.disco', 'dani_zzz', 'nuria_trompos', 'pablito_22', 'vero.vip', 'lucas_mmm', 'carla_fiestera', 'javi.dj', 'andrea_glitter', 'toni_no_el_portero'];
-  const fake = Array.from({ length: Math.min(1000, preview) }, (_, i) => ({ id: 100000 + i, name: `${names[i % names.length]}${i >= names.length ? i : ''}`, bot: i % 7 === 3 }));
+  const fake = Array.from({ length: Math.min(1000, preview) }, (_, i) => ({ id: 100000 + i, name: `${names[i % names.length]}${i >= names.length ? i : ''}`, bot: i % 7 === 3, vip: i % 16 === 5 }));
   previewGuests = fake;
 }
 // En la app de escritorio el sonido se puede activar sin clic
@@ -477,16 +515,29 @@ function updateFloorLabels(dt) {
   if (!n) return;
   labelTurn = (labelTurn + 7) % Math.max(1, n);
   const rotated = dancers.map((p, i) => ({ p, k: (i - labelTurn + n) % n }));
-  const pri = (p) => (p.label.classList.contains('foco') ? 0 : p.label.classList.contains('nuevo') ? 1 : !p.dancing ? 2 : 3);
+  const pri = (p) => (p.label.classList.contains('foco') ? 0 : p.vip ? 1 : p.label.classList.contains('nuevo') ? 1.5 : !p.dancing ? 2 : 3);
   rotated.sort((a, b) => pri(a.p) - pri(b.p) || a.k - b.k);
   const taken = [];
+  const hits = (box) => taken.some((o) => box.l < o.r && box.r > o.l && box.t < o.b && box.b > o.t);
   for (const { p } of rotated) {
     const r = p.label.getBoundingClientRect();
-    const box = { l: r.left - 4, r: r.right + 4, t: r.top - 2, b: r.bottom + 2 };
+    const lift = p.lift ?? 0; // la medida incluye la subida actual: se calcula sobre la posición sin subir
+    const base = { l: r.left - 4, r: r.right + 4, t: r.top - 2 + lift, b: r.bottom + 2 + lift };
     const big = pri(p) < 2;
-    const free = big || !taken.some((o) => box.l < o.r && box.r > o.l && box.t < o.b && box.b > o.t);
+    if (big) {
+      // los grandes (foco, VIP, recién llegado) siempre se ven: si se pisan, se apilan hacia arriba
+      const step = r.height + 3;
+      let k = 0;
+      while (k < 5 && hits({ ...base, t: base.t - k * step, b: base.b - k * step })) k++;
+      p.lift = k * step;
+      taken.push({ ...base, t: base.t - p.lift, b: base.b - p.lift });
+      p.label.classList.remove('oculto');
+      continue;
+    }
+    p.lift = 0;
+    const free = !hits(base);
     p.label.classList.toggle('oculto', !free);
-    if (free) taken.push(box);
+    if (free) taken.push(base);
   }
 }
 
@@ -496,7 +547,7 @@ function placeLabel(p, height) {
   p.label.style.display = at ? '' : 'none';
   if (!at) return;
   p.label.style.left = `${at.x.toFixed(1)}px`;
-  p.label.style.top = `${at.y.toFixed(1)}px`;
+  p.label.style.top = `${(at.y - (p.lift ?? 0)).toFixed(1)}px`;
   p.label.style.zIndex = String(Math.round(500 + p.root.pos[2] * 10)); // los de delante tapan a los de detrás
 }
 

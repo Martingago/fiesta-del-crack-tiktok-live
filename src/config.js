@@ -15,6 +15,7 @@ export const DEFAULTS = {
   tiktok: { user: '', apiKey: '', roomId: '' },
   audio: { voice: 100, fx: 60, muted: false }, // volúmenes en % (se cambian desde el panel)
   bots: { enabled: false, perMinute: 10, mode: 'vacia', acceptRate: 30 }, // invitados de relleno (marcados con 🤖)
+  vip: { enabled: true, minDiamonds: 1 }, // quien regala: adelanta la cola y lleva corona (no compra la entrada)
   ai: {
     engine: 'integrada',     // integrada | ollama
     model: 'recomendado',    // clave del catálogo o "personalizado"
@@ -68,6 +69,10 @@ export function sanitize(c) {
       voice: Math.round(num(c.audio?.voice, 0, 100, d.audio.voice)),
       fx: Math.round(num(c.audio?.fx, 0, 100, d.audio.fx)),
       muted: c.audio?.muted === true,
+    },
+    vip: {
+      enabled: c.vip?.enabled !== false,
+      minDiamonds: Math.round(num(c.vip?.minDiamonds, 1, 100000, d.vip.minDiamonds)),
     },
     bots: {
       enabled: c.bots?.enabled === true,

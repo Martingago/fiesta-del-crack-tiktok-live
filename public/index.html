@@ -42,6 +42,13 @@
   #verdict span { font-size: 3.8cqw; }
   #verdict.ok { border-color: #3ddc84; } #verdict.ok b { color: #3ddc84; }
   #verdict.no { border-color: #ff5252; } #verdict.no b { color: #ff5252; }
+  #gift { top: 14%; left: 12%; right: 12%; padding: 1.4cqw 3cqw; text-align: center; background: linear-gradient(135deg, #ffe27a, #ffb21f); color: #2a1a00; box-shadow: 0 0 4cqw #ffc928aa; }
+  #gift b { display: block; font-size: 4.2cqw; }
+  #gift span { font-size: 3cqw; font-weight: 700; }
+  /* los que regalan: nombre dorado con corona; en la pista se ve siempre */
+  .label.vip { background: linear-gradient(135deg, #ffe27a, #ffb21f); color: #2a1a00; border: .3cqw solid #fff3b0; box-shadow: 0 0 1.6cqw #ffc928; }
+  .label.dancer.vip { font-size: 2.3cqw; z-index: 4500 !important; }
+  .label.dancer.vip.foco { font-size: 2.8cqw; z-index: 5000 !important; }
   #big { position: absolute; top: 38%; width: 100%; text-align: center; font-size: 15cqw; font-weight: 900; text-shadow: 0 0 6cqw #ff2bd6, 0 0 2cqw #000; }
   #big.small { font-size: 8cqw; padding: 0 6cqw; }
   #waiting { position: absolute; right: 3%; bottom: 2%; font-size: 3cqw; background: #000a; padding: 1cqw 2cqw; border-radius: 3cqw; }
@@ -62,6 +69,7 @@
   </div>
   <div class="card" id="say"><b></b><span></span></div>
   <div class="card" id="verdict"><b></b><span></span></div>
+  <div class="card" id="gift"><b></b><span></span></div>
   <div id="big"></div>
   <div id="ai">Portero con IA · voces sintéticas · personajes ficticios</div>
   <div id="waiting"></div>

@@ -159,6 +159,7 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
       roomId: c.roomId || undefined,
       resolveRoomId,
       onComment: (msg) => game.addComment(msg),
+      onGift: (gift) => game.addGift(gift),
       onStatus: (st) => emit('tiktok', st),
       onLimit,
     }).then((conn) => {
@@ -173,6 +174,7 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
     game.filter = c.filter;
     game.allowRepeat = c.allowRepeat;
     game.bots = c.bots;
+    game.vip = c.vip;
     setExtraBlocked(c.extraBlocked);
     applyVoice();
     applyTikTok();
@@ -200,6 +202,7 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
   });
   game.bots = store.get().bots;
   game.allowRepeat = store.get().allowRepeat;
+  game.vip = store.get().vip;
 
   // Invitados de relleno (🤖) cuando hay poca gente en el directo
   const bots = createBots({ game, getConfig: () => store.get().bots });
@@ -262,6 +265,13 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
     '/api/remove': (b) => game.remove(Number(b.id)),
     '/api/launch': () => game.requestLaunch(),
     '/api/simulate-limit': () => onLimit({ simulated: true }),
+    // Prueba: simula un regalo del primero de la cola que no sea invitado de relleno (o del último que entró)
+    '/api/test-gift': () => {
+      const p = game.queue.find((q) => !q.bot && !q.vip) ?? [...game.inside].reverse().find((g) => !g.bot && !g.vip);
+      if (!p?.userId) return { ok: false, error: 'No hay nadie real (sin 🤖) en la cola ni en la pista' };
+      game.addGift({ userId: p.userId, name: p.name, giftName: 'Rosa (prueba)', diamonds: Math.max(1, game.vip.minDiamonds) });
+      return { ok: true, name: p.name };
+    },
     '/api/config': async (b) => {
       await store.save(b);
       await applyAll();

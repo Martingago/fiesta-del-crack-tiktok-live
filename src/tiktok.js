@@ -5,15 +5,31 @@
 //   texto en data.content, apodo en data.user.nickname, @ en data.user.displayId.
 // Versiones anteriores usaban data.comment y data.user.uniqueId; se aceptan ambos.
 
-export function readChat(data) {
+function readUser(data) {
   const user = data.user ?? {};
   const handle = user.displayId || user.uniqueId || data.uniqueId || '';
   return {
-    userId: String(user.id || user.userId || handle || ''),
+    userId: String(user.id || user.userId || data.userId || handle || ''),
     handle,
     name: user.nickname || data.nickname || handle || 'Anónimo',
-    comment: data.content ?? data.comment ?? '',
   };
+}
+
+export function readChat(data) {
+  return { ...readUser(data), comment: data.content ?? data.comment ?? '' };
+}
+
+// Regalos: los de racha (combo) llegan varias veces mientras se pulsan; solo se cuentan al terminar
+// (repeatEnd). Devuelve null mientras la racha sigue. 2.6: data.gift.{name,diamondCount,combo};
+// versiones antiguas: data.giftName, data.diamondCount, data.giftType === 1.
+export function readGift(data) {
+  const g = data.gift ?? {};
+  const x = data.extendedGiftInfo ?? {};
+  const combo = Boolean(g.combo ?? x.combo) || Number(g.type ?? data.giftType ?? x.type) === 1;
+  if (combo && !data.repeatEnd) return null;
+  const count = Math.max(1, Number(data.repeatCount) || 1);
+  const unit = Number(g.diamondCount ?? data.diamondCount ?? x.diamond_count ?? x.diamondCount) || 0;
+  return { ...readUser(data), giftName: g.name || data.giftName || x.name || 'regalo', count, diamonds: unit * count };
 }
 
 // ¿El error es por el límite de Euler Stream? La librería lo lanza como SignatureRateLimitError
@@ -36,7 +52,7 @@ const isOffline = (err) => err?.name === 'UserOfflineError' || /offline|isn't on
 // resolveRoomId(user) -> { roomId, live } : en la app de escritorio busca la sala abriendo la página
 // del directo en un navegador invisible (TikTok bloquea cada vez más las consultas directas).
 // roomId: número de sala escrito a mano en Ajustes (último recurso).
-export async function connectTikTok({ username, signApiKey, roomId: manualRoomId, resolveRoomId, onComment, onStatus = () => {}, onLimit = () => {}, retryMs = 15000 }) {
+export async function connectTikTok({ username, signApiKey, roomId: manualRoomId, resolveRoomId, onComment, onGift = () => {}, onStatus = () => {}, onLimit = () => {}, retryMs = 15000 }) {
   const stats = { state: 'conectando', user: username, detail: '', comments: 0, viewers: null, likes: 0, joins: 0, attempts: 0, limits: 0, apiKey: Boolean(signApiKey) };
   const status = (patch) => {
     if (stopped) return;
@@ -124,6 +140,11 @@ export async function connectTikTok({ username, signApiKey, roomId: manualRoomId
     stats.comments++;
     onComment(readChat(data));
     status({});
+  });
+  connection.on(WebcastEvent.GIFT ?? 'gift', (data) => {
+    if (stopped) return;
+    const gift = readGift(data);
+    if (gift?.userId) onGift(gift);
   });
   // Señales de vida aunque nadie escriba
   connection.on(WebcastEvent.ROOM_USER, (data) => status({ viewers: Number(data.total ?? data.viewerCount ?? 0) || stats.viewers }));
