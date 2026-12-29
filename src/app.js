@@ -103,7 +103,19 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
 
   const noModelJudge = createJudge({ complete: async () => { throw new Error('IA sin modelo: descárgalo en Ajustes'); }, context: () => ({ lang: store.get().lang, env: env() }) });
 
-  async function applyAi(force = false) {
+  // La IA se prepara en segundo plano (buscar y cargar el modelo tarda). Mientras tanto los turnos
+  // esperan a que termine (ver judge en el juego); si no se puede preparar, el portero usa sus frases de reserva.
+  let aiSetup = Promise.resolve();
+  function applyAi(force = false) {
+    aiSetup = aiSetup.catch(() => {}).then(() => setupAi(force)).catch((err) => {
+      console.error('[ia] no se pudo preparar la IA:', err);
+      svc.judge = noModelJudge;
+      setAi({ state: 'error', detail: `No se pudo preparar la IA: ${err.message}. El portero usa frases fijas.` });
+    });
+    return aiSetup;
+  }
+
+  async function setupAi(force = false) {
     const c = store.get();
     const key = JSON.stringify([c.ai.engine, c.ai.model, c.ai.customModel, c.ai.ollamaUrl, c.ai.ollamaModel]);
     if (!force && svc.aiKey === key) return;
@@ -216,7 +228,11 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
   // ---------- juego ----------
   const game = new Game({
     emit,
-    judge: (p) => svc.judge(p),
+    // espera a que la IA esté preparada (al arrancar o tras cambiar de modelo); sin IA, frases de reserva
+    judge: async (p) => {
+      await aiSetup;
+      return (svc.judge ?? noModelJudge)(p);
+    },
     speak: (text, opts) => svc.speak(text, opts),
     pickVoice: () => svc.voices.pick(),
     capacity: store.get().capacity,
