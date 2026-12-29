@@ -4,6 +4,7 @@ import { createRecorder } from './rec.js';
 
 const $ = (id) => document.getElementById(id);
 const renderer = createRenderer($('gl'));
+$('stage').style.background = S.ENV_LOOK.sky; // cielo del escenario
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const post = (url, body) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
 
@@ -482,6 +483,8 @@ function fitText(el, base, share) {
 
 function setParty(p) {
   if (!p) return;
+  // si se cambia el escenario en Ajustes, la pantalla se recarga para montarlo (la pista se recupera sola)
+  if (p.env && p.env !== S.ENV_ID && !new URLSearchParams(location.search).has('entorno')) location.reload();
   if (p.ui) applyLanguage(p);
   recordWanted = p.record !== false;
   maybeInitRec();

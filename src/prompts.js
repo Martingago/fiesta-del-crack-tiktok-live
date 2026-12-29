@@ -15,7 +15,13 @@ export const PROMPT_FILES = [
   { id: 'tono-suave', label: 'Tono suave' },
   { id: 'tono-picante', label: 'Tono picante' },
 ];
-export const SCENE_FILES = [{ id: 'escenario-mansion', label: 'Escenario: Mansión' }];
+export const SCENE_FILES = [
+  { id: 'escenario-mansion', label: 'Escenario: Mansión' },
+  { id: 'escenario-playa', label: 'Escenario: Playa' },
+  { id: 'escenario-nieve', label: 'Escenario: Montaña nevada' },
+  { id: 'escenario-desierto', label: 'Escenario: Desierto' },
+  { id: 'escenario-rave', label: 'Escenario: Rave underground' },
+];
 export const ALL_FILES = () => [...PROMPT_FILES, ...SCENE_FILES];
 const validId = (id) => ALL_FILES().some((f) => f.id === id);
 const validLang = (l) => LANG_CODES.includes(l);

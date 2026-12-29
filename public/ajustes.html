@@ -43,6 +43,12 @@
   footer .row { max-width: 760px; margin: 0 auto; }
   #saved { color: var(--ok); font-weight: 600; }
   a { color: #8fd6ff; }
+  .envs { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+  .env { border: 2px solid var(--line); border-radius: 12px; padding: 10px 12px; cursor: pointer; background: #17132a; }
+  .env.on { border-color: var(--accent); background: #2a1640; }
+  .env b { display: block; font-size: 16px; }
+  .env span { display: block; color: var(--muted); font-size: 13px; margin: 4px 0 8px; }
+  .env input { display: none; }
   code { background: #120f1d; padding: 2px 6px; border-radius: 5px; user-select: all; }
 </style>
 </head>
@@ -68,6 +74,12 @@
       <select id="lang"></select>
       <div class="hint">Cambia todo lo que ve y oye el público: los textos de la pantalla, lo que dice el portero (y en qué idioma), las voces, los invitados de relleno y el vídeo resumen. Cada idioma usa sus propias voces: descárgalas más abajo, en «Voces». Estos ajustes siguen en español.</div>
       <p class="row"><a class="btnlink" href="portero.html">✏️ Editar lo que dice el portero</a> <span class="hint">Su personalidad, los tonos y el escenario, en cada idioma.</span></p>
+    </section>
+
+    <section>
+      <h2>🏝️ Escenario de la fiesta</h2>
+      <div id="envs" class="envs"></div>
+      <div class="hint">Elígelo antes del directo. Al guardar, la pantalla del directo se recarga con el escenario nuevo y la gente que ya estaba dentro vuelve a su sitio. El portero también sabe dónde está (en cada idioma).</div>
     </section>
 
     <section>
@@ -330,6 +342,30 @@ function drawModels() {
   for (const key of [...Object.keys(data.models), 'personalizado']) progress('model', key);
 }
 
+// Escenarios (cada uno con sus locuras; el DJ alienígena está en todos)
+const ENVS = [
+  { id: 'mansion', name: '🏛️ Mansión', desc: 'Piscina con tigre hinchable, palmeras, hinchables y un descapotable haciendo trompos.' },
+  { id: 'playa', name: '🏖️ Playa', desc: 'Atardecer, delfines saltando, una sirena, chiringuito y un cangrejo gigante haciendo trompos de lado.' },
+  { id: 'nieve', name: '🏔️ Montaña nevada', desc: 'Estación de esquí con aurora, pingüinos de fiesta, oso polar en el jacuzzi y moto de nieve.' },
+  { id: 'desierto', name: '🐪 Desierto', desc: 'Dromedarios bailando a dos patas, cactus con gafas, pirámide con láseres y una momia en quad.' },
+  { id: 'rave', name: '🪩 Rave underground', desc: 'Nave con grafitis, metro pasando, bola de discoteca gigante y un raver en carrito del súper.' },
+];
+function drawEnvs(current) {
+  $('envs').replaceChildren(...ENVS.map((e) => {
+    const label = document.createElement('label');
+    label.className = `env${e.id === current ? ' on' : ''}`;
+    label.innerHTML = '<input type="radio" name="env"><b></b><span></span><button type="button" class="small">👁 Ver cómo queda</button>';
+    label.querySelector('input').value = e.id;
+    label.querySelector('input').checked = e.id === current;
+    label.querySelector('b').textContent = e.name;
+    label.querySelector('span').textContent = e.desc;
+    // vista previa en otra ventana, con la pista llena, sin cambiar el ajuste
+    label.querySelector('button').onclick = (ev) => { ev.preventDefault(); open(`/?entorno=${e.id}&pista=40`, '_blank', 'width=540,height=960'); };
+    label.querySelector('input').onchange = () => document.querySelectorAll('.env').forEach((x) => x.classList.toggle('on', x.querySelector('input').checked));
+    return label;
+  }));
+}
+
 // Voz del portero en cada idioma: se edita la del idioma elegido arriba y se guardan todas
 let guards = null;
 const SPEECH = { es: 'es-ES', en: 'en-US', fr: 'fr-FR', de: 'de-DE' };
@@ -423,6 +459,7 @@ function fill() {
   guards = structuredClone(c.voice.guards);
   $('lang').replaceChildren(...data.langs.map((l) => { const o = document.createElement('option'); o.value = l.code; o.textContent = l.name; return o; }));
   $('lang').value = c.lang;
+  drawEnvs(c.env);
   $('title').textContent = `Ajustes · ${data.party.title}`;
   document.title = `Ajustes · ${data.party.title}`;
   $('host').value = c.host;
@@ -474,6 +511,7 @@ function fill() {
 function collect() {
   return {
     lang: $('lang').value,
+    env: document.querySelector('input[name=env]:checked')?.value,
     host: $('host').value,
     partyName: $('partyName').value,
     clubName: $('clubName').value,

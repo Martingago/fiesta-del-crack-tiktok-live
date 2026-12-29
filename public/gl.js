@@ -163,7 +163,7 @@ export function createRenderer(canvas) {
       const view = new Float32Array([x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, camera.pos), -dot(y, camera.pos), -dot(z, camera.pos), 1]);
       viewProj = mul(proj, view);
       gl.uniformMatrix4fv(loc.vp, false, viewProj);
-      gl.uniform3fv(loc.fog, [0.36, 0.12, 0.22]);
+      gl.uniform3fv(loc.fog, camera.fog ?? [0.36, 0.12, 0.22]); // cada escenario tiene su niebla
       const see = [];
       const walk = (node, parent) => {
         if (!node.visible) return;

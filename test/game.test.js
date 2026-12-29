@@ -626,3 +626,28 @@ test('idiomas: invitados de relleno, filtro y nombres en cada idioma', async () 
   assert.ok(!isBlocked('unique technique'));
   assert.equal(partyNames(sanitize(merge(DEFAULTS, { lang: 'de', host: 'Marta' }))).title, 'Die Party von Marta');
 });
+
+test('escenarios: cada uno tiene su texto y sus elementos en los cuatro idiomas', async () => {
+  const { buildSystemPrompt, inspirationList, tiredTopics } = await import('../src/judge.js');
+  const { LANGS } = await import('../src/lang/index.js');
+  const { ENVS } = await import('../src/config.js');
+  const { defaultPrompt, promptText } = await import('../src/prompts.js');
+  const { existsSync } = await import('node:fs');
+  for (const env of ENVS) {
+    assert.ok(existsSync(new URL(`../public/envs/${env}.js`, import.meta.url)), `falta public/envs/${env}.js`);
+    for (const [code, pack] of Object.entries(LANGS)) {
+      const scene = promptText(defaultPrompt(code, `escenario-${env}`));
+      assert.ok(scene.length > 40, `${code}/${env}: falta el texto del escenario`);
+      assert.ok(pack.decor[env]?.length >= 4, `${code}/${env}: faltan elementos`);
+      const p = buildSystemPrompt({ lang: code, env });
+      assert.ok(p.includes(scene), `${code}/${env}: el escenario no llega al portero`);
+      assert.ok(p.includes(pack.decor[env][0].name), `${code}/${env}: la decoración no llega al portero`);
+      // cada elemento se reconoce por su propio nombre (para vetarlo si se repite)
+      for (const d of pack.decor[env]) assert.ok(d.re.test(d.name), `${code}/${env}: «${d.name}» no encaja con su patrón`);
+    }
+  }
+  // en la playa, el portero no tiene que repetir el cangrejo una y otra vez
+  const playa = LANGS.es.decor.playa;
+  assert.deepEqual(tiredTopics(['El cangrejo te mira raro.'], 'traigo hielo', playa).map((t) => t.name), ['el cangrejo gigante']);
+  assert.ok(inspirationList(LANGS.en, LANGS.en.decor.nieve).includes('the penguins'));
+});

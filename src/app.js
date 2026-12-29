@@ -64,7 +64,7 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
   const prompts = createPromptStore(dataDir);
   await prompts.load();
   const pack = () => langPack(store.get().lang);
-  const env = () => 'mansion';
+  const env = () => store.get().env;
 
   // ---------- eventos hacia las páginas (escena, panel, ajustes) ----------
   const clients = new Set();
@@ -87,7 +87,7 @@ export async function startApp({ dataDir, port = 3000, demo = false, logChat = t
     const c = store.get();
     const { title, club, sign } = partyNames(c);
     const p = langPack(c.lang);
-    return { host: c.host, title, club, sign, capacity: c.capacity, audio: c.audio, record: c.clips.enabled, lang: p.code, speech: p.speech, ui: p.ui };
+    return { host: c.host, title, club, sign, capacity: c.capacity, audio: c.audio, record: c.clips.enabled, env: c.env, lang: p.code, speech: p.speech, ui: p.ui };
   };
 
   // ---------- servicios (se rehacen cuando cambian los ajustes) ----------

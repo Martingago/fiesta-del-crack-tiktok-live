@@ -4,7 +4,11 @@ import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
 import path from 'node:path';
 import { lang as langPack, LANG_CODES } from './lang/index.js';
 
+// Escenarios disponibles (cada uno en public/envs/<id>.js y con sus textos en src/prompts/<idioma>/escenario-<id>.txt)
+export const ENVS = ['mansion', 'playa', 'nieve', 'desierto', 'rave'];
+
 export const DEFAULTS = {
+  env: 'mansion',            // escenario: mansion | playa | nieve | desierto | rave
   lang: 'es',                // idioma del directo: es | en | fr | de (pantalla, portero, voces, invitados de relleno)
   host: 'el Crack',          // anfitrión: el cumpleañero ("el Crack", "Marta")
   partyName: '',             // título de la fiesta; vacío = automático ("La fiesta del Crack")
@@ -67,6 +71,7 @@ export function sanitize(c) {
   const d = DEFAULTS;
   return {
     lang: LANG_CODES.includes(c.lang) ? c.lang : d.lang,
+    env: ENVS.includes(c.env) ? c.env : d.env,
     host: str(c.host, 40) || d.host,
     partyName: str(c.partyName, 50),
     clubName: str(c.clubName, 22),
